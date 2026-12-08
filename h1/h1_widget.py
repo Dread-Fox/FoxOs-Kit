@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -39,8 +40,14 @@ class Radar(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Bounty Radar — DreadFox")
-        self.geometry("1480x860")
-        self.minsize(980, 600)
+        # HiDPI: fonts render at the Xft DPI (e.g. 288 = 3x) while pixel sizes don't scale, so derive
+        # one factor from the real font height (Fira Code 10 is ~17px tall at 96 DPI) and scale by it.
+        mono = tkfont.Font(self, family=MONO[0], size=MONO[1])
+        self.line = mono.metrics("linespace")
+        self.k = max(1.0, self.line / 17)
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        self.geometry(f"{min(self.px(1480), sw - 40)}x{min(self.px(860), sh - 80)}")
+        self.minsize(min(self.px(980), sw - 40), min(self.px(600), sh - 80))
         self.configure(bg=BG)
         try:
             self.badge = tk.PhotoImage(file=BADGE)
@@ -59,13 +66,16 @@ class Radar(tk.Tk):
         self.after(RELOAD_MS, self.tick)
         self.after(500, self.poll_progress)
 
+    def px(self, n):
+        return int(round(n * self.k))
+
     # ------------------------------------------------------------------ styling
     def _style(self):
         s = ttk.Style(self)
         s.theme_use("clam")
         s.configure(".", background=BG, foreground=TXT, fieldbackground=PANEL, font=UI, bordercolor=LINE,
                     lightcolor=LINE, darkcolor=LINE, troughcolor=PANEL)
-        s.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=TXT, rowheight=24,
+        s.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=TXT, rowheight=self.line + self.px(6),
                     font=MONO, borderwidth=0)
         s.map("Treeview", background=[("selected", "#3a0d12")], foreground=[("selected", "#ffffff")])
         s.configure("Treeview.Heading", background=PANEL2, foreground=STEEL, font=(UI[0], 9, "bold"),
@@ -83,7 +93,7 @@ class Radar(tk.Tk):
         s.configure("Vertical.TScrollbar", background=PANEL2, arrowcolor=DIM, troughcolor=PANEL)
         s.configure("TPanedwindow", background=BG)
         s.configure("Fox.Horizontal.TProgressbar", background=CRIMSON, troughcolor=PANEL, bordercolor=LINE,
-                    lightcolor=HOT, darkcolor=CRIMSON, thickness=10)
+                    lightcolor=HOT, darkcolor=CRIMSON, thickness=self.px(10))
 
     # ------------------------------------------------------------------- layout
     def _build(self):
@@ -154,7 +164,7 @@ class Radar(tk.Tk):
         for c in cols:
             t, w, an = spec[c]
             self.tree.heading(c, text=t)
-            self.tree.column(c, width=w, anchor=an, stretch=c in ("program", "flags"))
+            self.tree.column(c, width=self.px(w), anchor=an, stretch=c in ("program", "flags"))
         for tag, col in (("hot", HOT), ("fresh", GREEN), ("dim", DIM), ("gold", GOLD)):
             self.tree.tag_configure(tag, foreground=col)
         self.tree.tag_configure("odd", background="#12161c")
@@ -168,7 +178,7 @@ class Radar(tk.Tk):
 
         right = tk.Frame(pw, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
         self.d_title = tk.Label(right, text="Select a program", bg=PANEL, fg=TXT, font=(UI[0], 14, "bold"),
-                                anchor="w", wraplength=460, justify="left")
+                                anchor="w", wraplength=self.px(460), justify="left")
         self.d_title.pack(fill="x", padx=12, pady=(10, 0))
         self.d_sub = tk.Label(right, text="", bg=PANEL, fg=DIM, font=(UI[0], 9), anchor="w")
         self.d_sub.pack(fill="x", padx=12)
@@ -184,7 +194,7 @@ class Radar(tk.Tk):
         self.scopes = ttk.Treeview(sf, columns=("b", "type", "sev", "asset"), show="headings", selectmode="browse")
         for c, t, w in (("b", "", 22), ("type", "TYPE", 96), ("sev", "SEV", 80), ("asset", "ASSET", 260)):
             self.scopes.heading(c, text=t)
-            self.scopes.column(c, width=w, anchor="w", stretch=c == "asset")
+            self.scopes.column(c, width=self.px(w), anchor="w", stretch=c == "asset")
         self.scopes.tag_configure("new", foreground=GREEN)
         self.scopes.tag_configure("nob", foreground=DIM)
         ssb = ttk.Scrollbar(sf, orient="vertical", command=self.scopes.yview)

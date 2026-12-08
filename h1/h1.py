@@ -15,6 +15,7 @@
   h1 hunt [--plan]        daily preliminary assessment of the top 5 (policy-limited recon + Claude triage)
   h1 recon [--plan]       low-impact recon of the top 10 (passive + 1 GET/host) + diff vs last run
   h1 widget               open the desktop widget
+  h1 quest ...            JSON interface used by FoxWorx Bounty Quests (board, show, reports, drafts)
 """
 import argparse
 import json
@@ -475,6 +476,9 @@ def main():
     s.set_defaults(f=cmd_recon)
     s = sp.add_parser("widget")
     s.set_defaults(f=cmd_widget)
+    import quest_api  # JSON interface for FoxWorx Bounty Quests
+    quest_api.add_parser(sp)
+    sp.choices["quest"].set_defaults(f=quest_api.run)
     a = ap.parse_args()
     if a.cmd == "report" and a.action != "list" and not a.target:
         ap.error("report new needs a program handle; report submit needs a .md path")

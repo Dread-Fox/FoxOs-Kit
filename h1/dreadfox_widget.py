@@ -29,6 +29,7 @@ import os
 import queue
 import random
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -48,6 +49,20 @@ TXT, DIM, STEEL = "#e6e9ee", "#8a94a3", "#b8c0cc"
 CRIMSON, HOT, GOLD, GREEN, BLUE = "#E11D2A", "#FF2E4D", "#e0a526", "#4fb36b", "#6fa8dc"
 UI = ("DejaVu Sans", 10)
 MONO = ("Fira Code", 10)
+
+
+def hidpi(root):
+    """HiDPI: fonts render at the Xft DPI (e.g. 288 = 3x) while Tk pixel sizes don't scale.
+    Derive one factor from the real font height (Fira Code 10 is ~17px at 96 DPI)."""
+    from tkinter import font as tkfont
+    line = tkfont.Font(root, family=MONO[0], size=MONO[1]).metrics("linespace")
+    return max(1.0, line / 17)
+
+
+def fit_window(win, w, h, mw, mh, k):
+    sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+    win.geometry(f"{min(round(w * k), sw - 40)}x{min(round(h * k), sh - 80)}")
+    win.minsize(min(round(mw * k), sw - 40), min(round(mh * k), sh - 80))
 STATE = os.path.expanduser(os.environ.get("DREADFOX_STATE", "~/h1/data/pet.json"))
 POLL_MS, FRAME_MS, SPEAK_EVERY = 2000, 90, 25.0
 
@@ -193,8 +208,8 @@ class Companion(tk.Tk):
         super().__init__()
         self.title("DreadFox Companion — DreadFox")
         self.configure(bg=BG)
-        self.geometry("500x710")
-        self.minsize(380, 660)
+        self.k = hidpi(self)
+        fit_window(self, 500, 610, 380, 560, self.k)
         self._style()
         self.data = None if shot is not None else load_state()
         self.mtime = self._mtime()
@@ -303,7 +318,7 @@ class Companion(tk.Tk):
         tk.Label(self, textvariable=self.stage_var, bg=BG, fg=GOLD,
                  font=(UI[0], 11, "bold")).pack(anchor="w", padx=16, pady=(2, 0))
 
-        self.canvas = tk.Canvas(self, width=400, height=360, bg=PANEL, highlightthickness=1,
+        self.canvas = tk.Canvas(self, width=round(400 * self.k), height=round(360 * self.k), bg=PANEL, highlightthickness=1,
                                 highlightbackground=LINE, bd=0, cursor="hand2")
         self.canvas.pack(padx=14, pady=8, fill="x")
         self.canvas.bind("<Button-1>", self._boop)
@@ -322,7 +337,7 @@ class Companion(tk.Tk):
         self.xp_bar.pack(fill="x", padx=16, pady=(4, 2))
         self.next_txt = tk.StringVar()
         tk.Label(self, textvariable=self.next_txt, bg=BG, fg=DIM, font=(UI[0], 9),
-                 wraplength=440, justify="left").pack(anchor="w", padx=16, pady=(2, 8))
+                 wraplength=round(440 * self.k), justify="left").pack(anchor="w", padx=16, pady=(2, 8))
 
         # controls: slider/evolve preview the stages; LIVE returns to the real fox
         ctl = tk.Frame(self, bg=BG)
@@ -336,6 +351,9 @@ class Companion(tk.Tk):
         ttk.Button(row, text="●  LIVE", style="Fox.TButton", command=self._live).pack(side="left")
         ttk.Button(row, text="▶ PREVIEW EVOLUTION", style="Steel.TButton", command=self._evolve).pack(side="left", padx=6)
         ttk.Button(row, text="💬 TALK · ZENKO", style="Steel.TButton", command=self._talk).pack(side="right")
+        row2 = tk.Frame(ctl, bg=BG)
+        row2.pack(fill="x", pady=(6, 0))
+        ttk.Button(row2, text="✦ OPEN IN FOXWORX", style="Steel.TButton", command=self._open_foxworx).pack(side="right")
         self.chat = None
 
     def _set_scale(self, value):
@@ -359,8 +377,8 @@ class Companion(tk.Tk):
         now, t = time.time(), self.t
         hop = 0.0
         if self.hop_until > now:
-            hop = math.sin((1 - (self.hop_until - now) / 0.5) * math.pi) * 16
-        breathe = math.sin(t * 1.6) * 1.2
+            hop = math.sin((1 - (self.hop_until - now) / 0.5) * math.pi) * 16 * self.k
+        breathe = math.sin(t * 1.6) * 1.2 * self.k
 
         # foxfire brightness: recent success (from FoxWorx) x mood
         level = float((self.data or {}).get("foxfire", 0.7)) if self.preview is None else 0.85
@@ -369,16 +387,18 @@ class Companion(tk.Tk):
         if now > self.next_blink:
             self.blink_until, self.next_blink = now + 0.14, now + random.uniform(3.5, 7.0)
 
-        s = self.FOX_SCALE
-        cx, cy = self.FOX_X + 100 * s, self.FOX_Y + 112 * s
+        K = self.k                                       # HiDPI: the whole scene scales with the font
+        s = self.FOX_SCALE * K
+        fx, fy = self.FOX_X * K, self.FOX_Y * K
+        cx, cy = fx + 100 * s, fy + 112 * s
         # milestone / evolution flare: expanding gold rings behind the fox
         if self.flare_until > now:
             p = 1 - (self.flare_until - now) / 2.5
             for k in range(3):
-                r = 60 + (p * 130 + k * 22)
+                r = (60 + (p * 130 + k * 22)) * K
                 c.create_oval(cx - r, cy - r, cx + r, cy + r, outline=blend(GOLD, PANEL, min(1, p + k * 0.2)), width=3)
         shapes = fox_art.build_fox(idx + 1, art_mood, t=t, sway=sway, fire=level, flicker=flicker, blink=blink)
-        fox_art.draw(c, shapes, self.FOX_X, self.FOX_Y - hop + breathe, s)
+        fox_art.draw(c, shapes, fx, fy - hop + breathe, s)
 
         self._speech(mood, idx, now)
         self._readout(idx, mood, name)
@@ -402,10 +422,11 @@ class Companion(tk.Tk):
         if not self.bubble or now > self.bubble_until:
             return
         c = self.canvas
-        tid = c.create_text(200, 22, text=self.bubble, fill=TXT, font=(UI[0], 9, "italic"), width=340)
+        K = self.k
+        tid = c.create_text(200 * K, 22 * K, text=self.bubble, fill=TXT, font=(UI[0], 9, "italic"), width=340 * K)
         x0, y0, x1, y1 = c.bbox(tid)
-        c.create_rectangle(x0 - 10, y0 - 6, x1 + 10, y1 + 6, fill=PANEL2, outline=blend(GOLD, PANEL, 0.4))
-        c.create_polygon(196, y1 + 6, 204, y1 + 6, 200, y1 + 14, fill=PANEL2, outline="")
+        c.create_rectangle(x0 - 10 * K, y0 - 6 * K, x1 + 10 * K, y1 + 6 * K, fill=PANEL2, outline=blend(GOLD, PANEL, 0.4))
+        c.create_polygon(196 * K, y1 + 6 * K, 204 * K, y1 + 6 * K, 200 * K, y1 + 14 * K, fill=PANEL2, outline="")
         c.tag_raise(tid)
 
     def _readout(self, idx, mood, name):
@@ -455,8 +476,17 @@ class Companion(tk.Tk):
         self.render()
         self.after(FRAME_MS, self._tick)
 
+    def _open_foxworx(self):
+        """Open this fox's page (Fox Spirit) in FoxWorx, starting the workbench first if it isn't running."""
+        launcher = os.path.expanduser("~/.local/bin/foxworx-launch")
+        if os.access(launcher, os.X_OK):
+            subprocess.Popen([launcher, "pet"], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            subprocess.Popen(["xdg-open", _foxworx_url() + "/#pet"], start_new_session=True)
+
     def _talk(self):
-        """Open (or raise) the chat window: the same DreadFox conversation as FoxWorx's sanctuary."""
+        """Open (or raise) the chat window: the same DreadFox conversation as FoxWorx's Fox Spirit page."""
         if self.chat is not None and self.chat.winfo_exists():
             self.chat.deiconify()
             self.chat.lift()
@@ -548,7 +578,7 @@ class FoxWorxClient:
                 detail = None
             if exc.code == 401:
                 raise FoxWorxError("FoxWorx asks for a login. Widget chat works with FoxWorx's no-login mode; "
-                                   "use the sanctuary in the browser instead.") from exc
+                                   "use the Fox Spirit page in FoxWorx instead.") from exc
             if exc.code == 403 and "Session check" in str(detail):
                 self.csrf = None
             raise FoxWorxError(detail or f"FoxWorx answered HTTP {exc.code}.") from exc
@@ -633,8 +663,8 @@ class ChatWindow(tk.Toplevel):
         self.caps = {}
         self.title("DreadFox · Zenko")
         self.configure(bg=BG)
-        self.geometry("540x700")
-        self.minsize(440, 560)
+        self.k = companion.k
+        fit_window(self, 540, 700, 440, 560, self.k)
         self._build()
         self.after(100, self._drain)
         self._switch("fox")
@@ -660,7 +690,7 @@ class ChatWindow(tk.Toplevel):
             b.pack(side="left", padx=(0, 4))
             self.mode_btns[key] = b
         self.desc_var = tk.StringVar()
-        tk.Label(self, textvariable=self.desc_var, bg=BG, fg=STEEL, font=(UI[0], 9), wraplength=500,
+        tk.Label(self, textvariable=self.desc_var, bg=BG, fg=STEEL, font=(UI[0], 9), wraplength=round(500 * self.k),
                  justify="left").pack(anchor="w", padx=14)
 
         # engagement picker (operational modes)
@@ -700,7 +730,7 @@ class ChatWindow(tk.Toplevel):
         tk.Checkbutton(self.grant, text="I'm authorized to test this target and let Zenko run installed tools on it "
                        "automatically for this run.", variable=self.auth_var, bg=PANEL, fg=STEEL,
                        selectcolor=PANEL2, activebackground=PANEL, activeforeground=TXT, highlightthickness=0,
-                       font=(UI[0], 8), wraplength=480, justify="left").pack(anchor="w", pady=(4, 0))
+                       font=(UI[0], 8), wraplength=round(480 * self.k), justify="left").pack(anchor="w", pady=(4, 0))
 
         box = tk.Frame(self, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
         self.log_box = box
@@ -727,13 +757,13 @@ class ChatWindow(tk.Toplevel):
         self.entry.bind("<Return>", self._enter)
         self.row = tk.Frame(self, bg=BG)
         self.status = tk.StringVar(value="Enter sends · Shift+Enter for a new line")
-        tk.Label(self.row, textvariable=self.status, bg=BG, fg=DIM, font=(UI[0], 8), wraplength=330,
+        tk.Label(self.row, textvariable=self.status, bg=BG, fg=DIM, font=(UI[0], 8), wraplength=round(330 * self.k),
                  justify="left").pack(side="left")
         self.send_btn = ttk.Button(self.row, text="SEND", style="Fox.TButton", command=self._send)
         self.send_btn.pack(side="right")
         self.stop_btn = ttk.Button(self.row, text="■ STOP RUN", style="Steel.TButton", command=self._stop_run)
         self.note_var = tk.StringVar()
-        self.note = tk.Label(self, textvariable=self.note_var, bg=BG, fg=DIM, font=(UI[0], 8), wraplength=500,
+        self.note = tk.Label(self, textvariable=self.note_var, bg=BG, fg=DIM, font=(UI[0], 8), wraplength=round(500 * self.k),
                              justify="left")
 
     def _layout(self):
@@ -1185,7 +1215,7 @@ def _shot(stage, out, mood=None):
     app.update()
     app.update_idletasks()
     ps = out + ".ps"
-    app.canvas.postscript(file=ps, colormode="color", width=402, height=362)
+    app.canvas.postscript(file=ps, colormode="color", width=round(402 * app.k), height=round(362 * app.k))
     os.system(f"gs -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=pngalpha -r144 "
               f"-sOutputFile={out} {ps} >/dev/null 2>&1")
     os.remove(ps)
