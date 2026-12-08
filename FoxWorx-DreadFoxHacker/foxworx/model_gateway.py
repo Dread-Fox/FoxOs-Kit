@@ -11,15 +11,20 @@ def make_tools(names: set[str] | None = None) -> list[dict]:
 
 
 class ModelGateway:
-    def __init__(self, completion=None, codex=None):
+    def __init__(self, completion=None, codex=None, claude=None):
         self.completion = completion
         self.codex = codex
+        self.claude = claude
 
     async def complete(self, route: dict, messages: list[dict], tools: list[dict], max_tokens: int = 2400) -> dict:
         if route.get('provider') == 'codex':
             if self.codex is None:
                 raise HTTPException(503,'Codex provider transport is unavailable.')
             return await self.codex.complete(route['owner'], route['model_id'], messages, tools)
+        if route.get('provider') == 'claude':
+            if self.claude is None:
+                raise HTTPException(503,'Claude provider transport is unavailable.')
+            return await self.claude.complete(route['owner'], route['model_id'], messages, tools)
         handler = self.completion
         if handler is None:
             try:

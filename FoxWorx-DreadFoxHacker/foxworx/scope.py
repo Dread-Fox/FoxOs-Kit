@@ -80,3 +80,14 @@ def allowed(target: str, includes: list[str], excludes: list[str]) -> bool:
         return not any(_matches(target, r) for r in excludes) and any(_matches(target, r) for r in includes)
     except ValueError:
         return False
+
+
+# A Rabbit Hole grant may cover the contract's whole input scope instead of one exact asset. Every command is still
+# checked argument by argument against the include/exclude rules (rabbit_guard), so this only names the grant.
+WHOLE_SCOPE = '*'
+
+
+def grant_target_ok(target: str, includes: list[str], excludes: list[str]) -> bool:
+    if target == WHOLE_SCOPE:
+        return bool(includes)
+    return allowed(target, includes, excludes)

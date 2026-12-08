@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import HTTPException
 from .graph_extractors import parse_observations
+from .leads import connections
 from .store import Store, now
 
 MAX_JOBS=160
@@ -49,6 +50,7 @@ class InvestigationGraph:
         jobs=self.store.list('job',owner,limit=MAX_JOBS,engagement_id=engagement_id)
         jobs_by_id={x['id']:x for x in jobs}
         rabbit_jobs=set()
+        step_meta={}  # job id -> the Hunt step that ran it (branch, result, leads)
         assets={}  # Authorized guided-proposal targets only; never infer from raw output.
         # Oldest to newest provides a stable graph even when jobs update while viewed.
         for run in reversed(runs):
@@ -59,22 +61,54 @@ class InvestigationGraph:
                 'description':str(run.get('summary') or 'AI investigation; reported conclusions are unverified.')[:350],
                 'step_count':len(steps)})
             link(root,rid,'investigation')
-            previous=None;previous_status=None
+            previous={};previous_status={};step_node={}
+            prefix='finding:'+run['id']+':'
             for step in steps[:160]:
+                if step.get('profile') in ('lookup_tools','inspect_tool','research_tool','search_tool_sources'):
+                    continue          # reading documentation is not an evidence step
                 jid=step.get('job_id')
                 # Disconnected/missing history still gets a visible decision node.
                 sid=('job:'+jid) if jid in jobs_by_id else ('step:'+run['id']+':'+str(step.get('number',0)))
+                step_node[step.get('number')]=sid
+                chain={k:step[k] for k in ('branch','result','follows','findings','confirmed','background') if step.get(k) not in (None,'',[])}
+                chain['step_number']=step.get('number')
                 if jid in jobs_by_id:
-                    rabbit_jobs.add(jid)
+                    rabbit_jobs.add(jid);step_meta[jid]=chain
                 else:
-                    nodes.append({'id':sid,'kind':'step','label':str(step.get('profile','Step'))[:80],
+                    nodes.append({'id':sid,'kind':'step','label':str(step.get('tool') or step.get('profile','Step'))[:80],
                         'status':step.get('status','unknown'),'origin':'rabbit-hole','created':run.get('created',''),
-                        'run_id':run['id'],'description':str(step.get('detail') or step.get('reason') or '')[:250]})
-                link(rid,sid,'run-step')
-                if previous and previous!=sid:
-                    link(previous,sid,'retry' if previous_status in ('failed','blocked','timed_out','output_limit','stopped') else 'next',
-                         'Alternate approach' if previous_status in ('failed','blocked','timed_out','output_limit','stopped') else 'Next step')
-                previous=sid;previous_status=step.get('status')
+                        'run_id':run['id'],'description':str(step.get('detail') or step.get('reason') or '')[:250],**chain})
+                follows=[f for f in step.get('follows') or [] if isinstance(f,str)]
+                branch=step.get('branch','main')
+                if follows:
+                    for f in follows:link(prefix+f,sid,'led-to','Fed into the next tool')
+                elif previous.get(branch) and previous[branch]!=sid:
+                    failed=previous_status[branch] in ('failed','blocked','timed_out','output_limit','stopped')
+                    link(previous[branch],sid,'retry' if failed else 'next','Alternate approach' if failed else 'Next step')
+                else:
+                    link(rid,sid,'run-step')
+                previous[branch]=sid;previous_status[branch]=step.get('status')
+            findings=run.get('findings') or []
+            for f in findings[:400]:
+                nid=prefix+f['id']
+                nodes.append({'id':nid,'kind':'finding','label':f"{f['id']} · {f.get('label','')}"[:140],
+                    'status':'confirmed' if len(f.get('seen_by') or [])>1 else 'found','origin':'tool-parser',
+                    'created':run.get('created',''),'run_id':run['id'],'host':f.get('host',''),'branch':f.get('branch','main'),
+                    'finding_id':f['id'],'finding_kind':f.get('kind',''),'found_by':f.get('seen_by') or [],'led_to':f.get('led_to') or [],
+                    'tool':f.get('tool',''),'confidence':'parsed-unverified',
+                    'description':'Parsed from tool output; unverified. Only in-scope hosts become leads.'})
+                if f.get('from_run'):
+                    link('finding:'+f['from_run']+':'+f['id'],nid,'carried','Carried into the next hunt')
+                for n,number in enumerate(f.get('seen_by') or []):
+                    if number in step_node:
+                        link(step_node[number],nid,'found' if n==0 else 'confirmed','Found' if n==0 else 'Also found')
+            by_id={f['id']:f for f in findings}
+            for group in connections(run):
+                # Join each lead to the latest lead about the same host that a DIFFERENT step found.
+                for n,current in enumerate(group['findings']):
+                    earlier=next((p for p in reversed(group['findings'][:n]) if by_id[p]['step']!=by_id[current]['step']),None)
+                    if earlier:link(prefix+earlier,prefix+current,'connects',f"Same host: {group['host']}")
+
         for job in reversed(jobs):
             aid=None
             jid='job:'+job['id'];origin='rabbit-hole' if job['id'] in rabbit_jobs else 'manual'
@@ -84,7 +118,8 @@ class InvestigationGraph:
                           'ended':job.get('ended'),'returncode':job.get('returncode'),
                           'tool':job.get('tool',''),'job_id':job['id'],
                           'description':'Managed execution; open Jobs for recorded command and complete output.',
-                          'evidence':'Saved job output' if status not in ('queued',) else 'Output pending'})
+                          'evidence':'Saved job output' if status not in ('queued',) else 'Output pending',
+                          **step_meta.get(job['id'],{})})
             if origin=='manual':link(root,jid,'manual-job')
             proposal=self.store.get('proposal',job.get('proposal_id',''),owner) if job.get('proposal_id') else None
             if (proposal and proposal.get('engagement_id')==engagement_id
@@ -101,8 +136,9 @@ class InvestigationGraph:
                             'description':'Target from operator-approved guided job; not proof of reachability.'}
                         assets[aid]=asset;nodes.append(asset);link(root,aid,'approved-target')
                     link(aid,jid,'target-of')
-            # Do not parse partial/failed/error output into observation nodes.
+            # Do not parse partial/failed/error output into observation nodes; Hunt steps already carry their leads.
             if status!='succeeded' or job.get('returncode',0) not in (0,None):continue
+            if 'findings' in step_meta.get(job['id'],{}) or step_meta.get(job['id'],{}).get('result'):continue
             p=self.jobs_dir/job['id']/'combined.log'
             if not p.is_file() or p.is_symlink():continue
             try:

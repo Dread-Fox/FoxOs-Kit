@@ -1,3 +1,49 @@
+## Unreleased — Campaign: where the contract stands and what to do next
+
+- **🧭 Campaign** at the top of the Debrief tab: the six stages of a bounty engagement (recon, mapping, surface analysis, vulnerability testing, verification, reporting), each marked done, partly done or not started with a plain detail ("probed 27 of 582 hosts"), and the stage this contract is in now.
+- **Next moves from the evidence:** verify the strongest leads quietly, map unprobed hosts (grouped by domain), discover content on live hosts, run safe low-rate template checks, plan logged-in testing by hand, follow the last hunt's own advice, write up what you verify. Each says why.
+- **One button per move:** "▶ Set up this hunt" fills in the Hunt form (objective, target, installed tools, carrying the last hunt's leads) and stops at the authorization box; nothing runs until you tick it and press Authorize & run. "💬 Plan it with the Fox" asks in chat. Programs that restrict automation get plan options only.
+- **Campaign banner on the Fox tab** (Hunt and chat modes) with the stage and the moves; it folds away after you pick one. **↻ Continue this hunt** now sits in the run's title row.
+- The Fox's chat context includes the campaign, so "where are we and how do we continue?" gets the stage and the options.
+- API: `GET /api/engagements/{id}/campaign` (also in the debrief). Tests in `tests/test_debrief.py`.
+
+## Unreleased — Contract Debrief
+
+- **🧾 Debrief tab:** everything every tool found on the selected contract, combined: leads from every hunt plus leads parsed from the operator's own jobs, grouped by host (ports, HTTP, DNS, endpoints, failed requests, tools, hunts), totals, and each hunt's conclusion and next steps. Every item links to the job and step that produced it.
+- **Worth a look**, ranked by plain rules: CNAMEs to outside services, names that do not resolve, template matches, admin/login/debug/config/API-doc paths, console-style hosts, uncommon ports, auth walls and server errors. Static assets and CDN bot challenges are not flagged; repeats are grouped per host.
+- **Combined evidence:** a CNAME to an outside service plus a name that does not resolve, or plus failed requests to that host, becomes one "Possible dangling record" item citing both.
+- **The Fox knows it:** chat (Lore and Scheme) receives a compact debrief, so "what did we find overall?" is answered from all tools and hunts with job ids. **🦊 Ask the Fox to sum it up** sends that question.
+- **Tools used and what each found:** every tool with its method (subdomain discovery, DNS, HTTP probing, scanning, content discovery, vulnerability checks, TLS), runs, failures, guardrail blocks, runs that found nothing, lead counts by kind, hosts and examples.
+- **How the Fox worked:** each hunt's goal, result, duration and decisions; a per-method summary; and its stages in order (the domain or branch it worked on, the methods used there, its aim, what it found, and which earlier results led it there), plus guardrail blocks and tool research. Your own runs are summarized the same way.
+- **📝 The Fox's debrief:** on request the Fox writes a full report (overview, what was found, tools and what they found, how it worked, what to do next) from the combined record and the contract scope, citing steps and job ids (shown as buttons). Saved on the contract, marked when newer runs exist, and copyable as Markdown.
+- API: `GET /api/engagements/{id}/debrief`, `POST /api/engagements/{id}/debrief/report`. Tests: `tests/test_debrief.py`.
+
+## Unreleased — Hunt evidence chains and parallel branches
+
+- **Leads from every tool:** each successful Hunt job is parsed into numbered, in-scope leads (hosts, open ports, URLs, paths, template matches, HTTP/DNS/TLS lines). Out-of-scope names are dropped and counted. Each step records a one-line result saying what it found, shown in the Hunt panel and on the map instead of a bare "succeeded".
+- **Chaining:** the agent sees an evidence board every turn (all leads, open leads, hosts connected across steps and branches) and names the leads a step `follows` and its `branch`.
+- **Parallel branches:** `background: true` starts a branch and keeps deciding (up to 3 at once, within the node job limit); `wait_for_results` collects them; finishing waits for every branch.
+- **Treasure Map:** chain layout (tool → leads → next tool), lead nodes, "fed into" links, dashed same-host links across branches, results on tool nodes, and an inspector showing what a lead fed and what it connects to.
+- Hunt panel: the step list and evidence box no longer collapse when the run panel is short.
+- **Old runs backfilled:** leads, results and inferred chains are rebuilt from saved logs the first time an older run is listed. `dig` answers are credited to their own names; NXDOMAIN/SERVFAIL answers become leads.
+- **📚 Hunts on this contract:** a picker at the top of the Hunt panel lists every hunt (date, status, leads, decisions, objective); pick one to see its steps, results and leads.
+- **↻ Continue this hunt:** a new run can carry an earlier run's leads, conclusion and next steps (`continue_from`).
+- Tests: `tests/test_hunt_chain.py`.
+
+## Unreleased — Easier Hunt on bounty contracts
+
+- **Hunt panel filled from the contract:** "Any installed tool" is the default when the administrator policy allows it (workflow checklist hidden), the budget starts at the policy ceiling, and the target is picked from the contract's borders, defaulting to the new **🗺 Whole contract scope**. A custom exact target is still available.
+- **Whole-scope grants** (`target: "*"`, installed CLI only): the agent chooses among in-scope assets; every command argument is still checked against the include/exclude rules.
+- **Bounty programs:** at run start the Hunt reads the program's full policy text, per-asset instructions and non-bounty assets from the h1 toolkit, and gets the in-scope asset list each step. The research header and rate limit are enforced for common web tools (`rabbit_guard.bounty_rule_problems`), with the exact flag to add in the block message. Scheme-only programs still refuse Rabbit Hole.
+- Tests: `tests/test_hunt_bounty.py`.
+
+## Unreleased — The Fox can prepare quests and reports from chat
+
+- **Quest functions for the Fox:** `find_quests` (read only, Lore and Scheme) searches the Quest Board; `propose_accept_quest` (Scheme) returns a confirmation card with the program's borders, exclusions and rules; `propose_quest_report` (Scheme, quest contracts only) opens the Report Forge with title, asset, severity, notes and up to four of the quest's battles filled in, then runs the existing grounded draft. Nothing is accepted, saved or submitted by the agent: accepting is the operator's click on the card, saving is **Save draft**, submitting stays `h1 report submit`.
+- The Fox's context now includes the current quest (handle, rules, assets) and the contract's 15 most recent battles, so it can cite real job ids. Report evidence must belong to the current quest.
+- Fixed: in the Report Forge, evidence checkboxes were stretched to full width and hid their labels.
+- Tests: `tests/test_fox_quest_actions.py`.
+
 ## v3.8.2 — Tool store downloads avoid GitHub's API rate limit
 
 - ProjectDiscovery installs find the latest version through the `releases/latest` redirect instead of the GitHub API (60 calls/hour per IP, easily exhausted on shared networks); the API remains the fallback. Downloads are still checked against each release's checksums.

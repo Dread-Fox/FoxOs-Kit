@@ -8,6 +8,13 @@ Create one engagement per authorized program or customer assessment. Record the 
 
 Start in **Tutor** mode to refresh unfamiliar syntax. Tutor sends your question and engagement context for explanation but cannot prepare executable proposals. **Copilot** may discover installed tools and prepare one or more proposals; every proposal still needs explicit human review. Neither mode submits HackerOne reports or validates a finding as exploitable merely because a tool printed it.
 
+**Bounty quests from chat.** Both modes can search the Quest Board (`find_quests`). In **Copilot (Scheme)** mode the Fox can also prepare two cards, and neither changes anything by itself:
+
+- **Accept a quest** (`propose_accept_quest`): the card shows the program's borders, exclusions, automation rule, research header and rate limit. Only your **Accept quest** click accepts it (the same route as the Quest Board button); the contract then switches to the quest. Programs that restrict automation stay Scheme-only.
+- **Draft a report** (`propose_quest_report`): on a quest contract, the Fox opens the Report Forge with the title, asset, severity, your notes and up to four of this quest's battles ticked, then runs the same grounded **Draft with the Fox** step. The draft is unsaved until you press **Save draft**, and submission stays `h1 report submit` in the Shadow Console, where you type `submit`.
+
+The Fox sees the quest's handle, rules and assets and the contract's 15 most recent battles (id, tool, status and the first 200 characters of the command) so it can refer to them.
+
 For guided tool use: select a tool, choose its recipe, enter one authorized target, preview the exact command, then approve. Exclusions take precedence. `*.example.com` does not include `example.com`, and a URL path scope does not authorize a host-wide Nmap scan. Editing assets or authorization notes invalidates older proposals. A proposal expires after ten minutes and cannot run twice.
 
 ## Hardware Intelligence and device roles

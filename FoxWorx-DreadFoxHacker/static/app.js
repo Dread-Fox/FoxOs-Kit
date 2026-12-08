@@ -1,13 +1,14 @@
 import terminalBundle from './vendor/xterm-bundle.js';
 import {createInvestigationGraph} from './graph.js';
+import {createDebrief,renderCampaign} from './debrief.js';
 import {bindTerminalScroll} from './terminal-scroll.js';
 const {Terminal, FitAddon} = terminalBundle;
 const $ = id => document.getElementById(id);
 const S = {session:null, csrf:'', engagements:[], eng:'', tools:[], profiles:{}, tool:null,
   proposal:null, jobs:[], selectedJob:'', deletingJob:'', outputOffset:0, outputText:'', term:null, fit:null,
-  terminalId:'', ws:null, reconnectTimer:null, reconnectTries:0, view:'terminal', limit:80,
+  terminalId:'', ws:null, reconnectTimer:null, reconnectTries:0, view:'camp', limit:80,
   graph:null, polling:false, editingEngagement:'', chatBusy:false, toastTimer:null, rabbitRun:null, rabbitTimer:null, rabbitPolicy:null,
-  codex:{installed:false,connected:false,busy:false}, hardware:null, teamLoading:false};
+  codex:{installed:false,connected:false,busy:false}, claude:{installed:false,connected:false,busy:false,accounts:{}}, hardware:null, teamLoading:false};
 const active = status => ['queued','running','stopping'].includes(status);
 const finishedJob = status => ['succeeded','failed','stopped','timed_out','output_limit','interrupted'].includes(status);
 const bytes = n => n >= 1073741824 ? (n/1073741824).toFixed(1)+' GiB' : n >= 1048576 ? (n/1048576).toFixed(1)+' MiB' : n >= 1024 ? (n/1024).toFixed(1)+' KiB' : n+' B';
@@ -86,7 +87,8 @@ async function selectEngagement(id){
   const eng=currentEng();$('scope-summary').textContent=eng.include.join(' · ');$('scope-summary').title=eng.include.join('\n');
   resetJobSelection();
   $('ai-job').replaceChildren(option('','No job selected'));$('share-output').checked=false;
-  stopRabbitPolling();S.rabbitRun=null;S.graph?.setEngagement(id);
+  stopRabbitPolling();S.rabbitRun=null;S.rabbitContinue=null;S.rabbitPick=null;S.campaignKey='';S.graph?.setEngagement(id);S.debrief?.setEngagement(id);
+  $('rabbit-target-pick').dataset.touched='';populateRabbitTargets();$('rabbit-authorized').checked=false;
   await Promise.all([refreshJobs(),refreshTerminals(),refreshFiles(),refreshChat(),refreshRabbit()]);
   if(S.view==='team')await refreshTeam();
   const saved=sessionStorage.getItem('foxworx-term:'+S.session.actor+':'+S.eng);
@@ -170,13 +172,13 @@ async function refreshInventory(force=false){
   $('inv-projects').replaceChildren(...inv.projects.map(p=>{const r=el('div','inv-cat');r.append(el('code',null,p.path),el('span','hint',p.launchers.join(', ')||'no launcher found'));return r;}));
 }
 // ---- tool store: operator-only installs; system commands are typed into the terminal for review, never run
-async function typeInTerminal(command){
+async function typeInTerminal(command,note='Command typed into the terminal. Review it, then press Enter (it will ask for your password).'){
   switchTab('terminal');
   if(!S.terminalId){await newTerminal();await new Promise(r=>setTimeout(r,900));}  // let a new shell print its prompt
   else if(!S.ws||S.ws.readyState!==WebSocket.OPEN)await connectTerminal(S.terminalId);
   if(!S.ws||S.ws.readyState!==WebSocket.OPEN){toast('Connect the terminal, then try again.');return;}
   sendInput(command);S.term.focus();
-  toast('Command typed into the terminal. Review it, then press Enter (it will ask for your password).');
+  toast(note);
 }
 const storeEl=(tag,cls,txt)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt!=null)n.textContent=txt;return n;};
 const STORE_SOURCES={pd:'ProjectDiscovery',pipx:'pipx',go:'Go',dpkg:'apt',pacman:'pacman',rpm:'dnf',system:'system'};
@@ -319,8 +321,11 @@ $('approval-form').onsubmit=async e=>{e.preventDefault();if(!$('approval-check')
   $('approval-dialog').close();switchTab('jobs');await refreshJobs();await selectJob(job.id);toast('Job accepted. Watch the recorded status and output; acceptance does not mean success.');
 }catch(err){$('approval-error').textContent=err.message;await refreshJobs();}finally{$('approve-run').disabled=!$('approval-check').checked;}};
 
-function switchTab(view){S.view=view;for(const name of ['terminal','intelligence','dens','team','graph','jobs','evidence','hardware','node','pet']){$('view-'+name).hidden=name!==view;$('tab-'+name).setAttribute('aria-selected',String(name===view));}if(view==='terminal')requestAnimationFrame(()=>S.fit?.fit());if(view==='intelligence'){refreshInventory().catch(e=>toast(e.message));storeRepos().catch(()=>{});pollStoreTasks().catch(()=>{});if(!intelName)searchIntelligence().catch(e=>toast(e.message));}if(view==='team')refreshTeam().catch(e=>toast(e.message));if(view==='dens')S.densUI?.refresh({force:true}).catch(e=>toast(e.message));if(view==='evidence')refreshFiles().catch(e=>toast(e.message));if(view==='graph')S.graph?.refresh(S.eng);if(view==='hardware')refreshHardware().catch(e=>toast(e.message));if(view==='node')refreshNode().catch(e=>toast(e.message));if(view==='pet')petUI.refresh({quiet:true}).then(()=>petUI.refreshChat({quiet:true}));}
-document.querySelectorAll('[data-tab]').forEach(b=>{b.onclick=()=>switchTab(b.dataset.tab);b.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();const tabs=[...document.querySelectorAll('[data-tab]')];const next=tabs[(tabs.indexOf(b)+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];next.focus();next.click();}});});
+function switchTab(view){S.view=view;for(const name of ['camp','quests','fox','terminal','jobs','arsenal','intelligence','graph','debrief','evidence','dens','team','hardware','node','pet']){$('view-'+name).hidden=name!==view;$('tab-'+name).setAttribute('aria-selected',String(name===view));}if(view==='terminal')requestAnimationFrame(()=>S.fit?.fit());if(view==='intelligence'){refreshInventory().catch(e=>toast(e.message));storeRepos().catch(()=>{});pollStoreTasks().catch(()=>{});if(!intelName)searchIntelligence().catch(e=>toast(e.message));}if(view==='team')refreshTeam().catch(e=>toast(e.message));if(view==='dens')S.densUI?.refresh({force:true}).catch(e=>toast(e.message));if(view==='evidence')refreshFiles().catch(e=>toast(e.message));if(view==='graph')S.graph?.refresh(S.eng);if(view==='debrief')S.debrief?.refresh(S.eng);if(view==='hardware')refreshHardware().catch(e=>toast(e.message));if(view==='node')refreshNode().catch(e=>toast(e.message));if(view==='pet')petUI.refresh({quiet:true}).then(()=>petUI.refreshChat({quiet:true}));document.dispatchEvent(new CustomEvent('foxworx:view',{detail:view}));}
+window.foxworxSwitchTab=switchTab;
+// Shared with the RPG and Bounty Quest layers (rpg.js, quests.js): same session, CSRF and error handling.
+window.foxworx={api,toast,switchTab,typeInTerminal,refreshEngagements:async id=>{S.engagements=await api('/api/engagements');renderEngagementOptions();if(id)await selectEngagement(id);},currentEngagement:()=>currentEng(),refreshChatMode:()=>updateRabbitMode()};
+document.querySelectorAll('[data-tab]').forEach(b=>{b.onclick=()=>switchTab(b.dataset.tab);b.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();const tabs=[...document.querySelectorAll('[data-tab]')];const next=tabs[(tabs.indexOf(b)+(['ArrowRight','ArrowDown'].includes(e.key)?1:tabs.length-1))%tabs.length];next.focus();next.click();}});});
 async function refreshJobs(){
   if(!S.eng)return;const eid=S.eng;const [jobs,proposals]=await Promise.all([api('/api/jobs?engagement_id='+eid),api('/api/proposals?engagement_id='+eid)]);if(eid!==S.eng)return;
   S.jobs=jobs;$('job-count').textContent=String(jobs.length);
@@ -378,7 +383,7 @@ $('delete-selected').onclick=handle(async()=>{
 $('stop-all').onclick=handle(async()=>{if(!confirm('Stop all of your managed jobs on this node? Terminal sessions are separate and will remain open.'))return;const r=await api('/api/jobs-stop-all','POST',{});await refreshJobs();toast(`${r.requested} stop requests issued. Terminal sessions were not closed.`);});
 
 function terminalKey(){return 'foxworx-term:'+S.session.actor+':'+S.eng;}
-function ensureTerminal(){$('terminal-scroll-controls').hidden=false;if(S.term)return;S.term=new Terminal({cursorBlink:true,scrollback:3000,fontSize:Number(localStorage.getItem('foxworx-font')||14),fontFamily:'ui-monospace, Consolas, monospace',theme:{background:'#0b1018',foreground:'#dce5f1',cursor:'#ffaf62'}});S.fit=new FitAddon();S.term.loadAddon(S.fit);$('terminal').hidden=false;S.term.open($('terminal'));S.term.parser.registerOscHandler(52,()=>true);bindTerminalScroll(S.term);
+function ensureTerminal(){$('terminal-scroll-controls').hidden=false;if(S.term)return;S.term=new Terminal({cursorBlink:true,scrollback:3000,fontSize:Number(localStorage.getItem('foxworx-font')||14),fontFamily:'ui-monospace, Consolas, monospace',theme:{background:'#0b0810',foreground:'#e8d9b0',cursor:'#d9a441',selectionBackground:'#3a2a4a'}});S.fit=new FitAddon();S.term.loadAddon(S.fit);$('terminal').hidden=false;S.term.open($('terminal'));S.term.parser.registerOscHandler(52,()=>true);bindTerminalScroll(S.term);
   S.term.onData(data=>sendInput(data));S.term.onResize(({rows,cols})=>{if(S.ws?.readyState===WebSocket.OPEN)S.ws.send(JSON.stringify({type:'resize',rows,cols}));});
   S.term.attachCustomKeyEventHandler(e=>{if(e.type==='keydown'&&e.ctrlKey&&e.shiftKey&&e.code==='KeyC'){copy(S.term.getSelection());return false;}return true;});
   new ResizeObserver(()=>{try{S.fit.fit();}catch{}}).observe($('terminal-wrap'));
@@ -414,9 +419,10 @@ for(const [id,delta] of [['font-down',-1],['font-up',1]])$(id).onclick=()=>{cons
 $('copy-selection').onclick=()=>copy(S.term?.getSelection());$('selection-to-ai').onclick=()=>{const value=S.term?.getSelection();if(!value)return toast('Select terminal text first.');$('chat-input').value=('Help interpret this untrusted terminal excerpt:\n'+value).slice(0,12000);$('chat-input').focus();toast('Selection added to the draft only. Review it before sending.');};
 
 async function refreshChat(){const eid=S.eng;const messages=await api('/api/chat?engagement_id='+eid);if(eid!==S.eng)return;$('chat-messages').replaceChildren();for(const m of messages)addMessage(m.role,m.text);if(!messages.length)$('chat-messages').append(text('div','Describe your objective. The copilot can explain tools and prepare reviewable proposals; it cannot approve them.','chat-empty'));}
-function addMessage(role,value,proposals=[]){const empty=$('chat-messages').querySelector('.chat-empty');empty?.remove();const message=text('div','','message '+role);message.append(text('span',role==='user'?'You':'FOXWORX','speaker'),text('span',value));for(const p of proposals){const b=text('button','Review '+p.tool+' proposal','primary');b.onclick=()=>showApproval(p);message.append(b);}$('chat-messages').append(message);$('chat-messages').scrollTop=$('chat-messages').scrollHeight;}
+function addMessage(role,value,proposals=[],actions=[]){const empty=$('chat-messages').querySelector('.chat-empty');empty?.remove();const message=text('div','','message '+role);message.append(text('span',role==='user'?'You':'FOXWORX','speaker'),text('span',value));for(const p of proposals){const b=text('button','Review '+p.tool+' proposal','primary');b.onclick=()=>showApproval(p);message.append(b);}for(const a of actions){const card=window.FoxQuests?.actionCard(a);if(card)message.append(card);}$('chat-messages').append(message);$('chat-messages').scrollTop=$('chat-messages').scrollHeight;}
 function rabbitMode(){return $('ai-mode').value==='rabbit';}
 function selectedCodex(){return S.aiSettings?.selected.provider==='codex';}
+function selectedClaude(){return S.aiSettings?.selected.provider==='claude';}
 function updateRabbitMode(){
   $('rabbit-config').hidden=!rabbitMode();
   $('rabbit-progress').hidden=!rabbitMode()||!S.rabbitRun;
@@ -437,6 +443,7 @@ async function refreshAdapterPolicy(){
     const cliOption=$('rabbit-execution-mode').querySelector('[value="installed_cli"]');
     cliOption.disabled=!data.allow_installed_cli;
     if(!data.allow_installed_cli)$('rabbit-execution-mode').value='workflows';
+    else if(!S.rabbitModeTouched)$('rabbit-execution-mode').value='installed_cli';
     const list=$('rabbit-adapter-list');list.replaceChildren();
     $('rabbit-policy-status').textContent=data.status==='active'
       ?`Root-owned policy active · ${data.profiles.filter(x=>x.enabled).length} enabled · ${data.profiles.filter(x=>x.available).length} installed and available · ${data.max_steps} decisions / ${data.max_minutes} minutes maximum`
@@ -475,7 +482,7 @@ async function refreshAdapterPolicy(){
       $('rabbit-steps').value=String(Math.min(Number($('rabbit-steps').value)||8,data.max_steps));
       $('rabbit-minutes').value=String(Math.min(Number($('rabbit-minutes').value)||15,data.max_minutes));
     }
-    updateRabbitExecutionMode(false);
+    updateRabbitExecutionMode(!S.rabbitDefaultsSet);S.rabbitDefaultsSet=data.status==='active';
     $('rabbit-authorized').checked=false;
     syncRabbitSubmit();
   }catch(error){
@@ -494,10 +501,33 @@ function updateRabbitExecutionMode(reset=true){
   $('rabbit-execution-note').textContent=cli
     ?'The agent may construct commands for installed noninteractive tools under this run grant. Commands have the Linux service account’s file and network access; target scope is not a sandbox.'
     :'Selected workflows use administrator-reviewed command templates.';
+  $('rabbit-workflows').hidden=cli;
+  populateRabbitTargets();
   $('rabbit-authorized').checked=false;
   syncRabbitSubmit();
 }
-$('rabbit-execution-mode').onchange=()=>updateRabbitExecutionMode();
+$('rabbit-execution-mode').onchange=()=>{S.rabbitModeTouched=true;updateRabbitExecutionMode();};
+// Targets come from the active contract: its whole scope (installed-tool runs) or one exact asset. Wildcard rules are
+// covered by the whole-scope option; 'Type a target' is for one exact in-scope host or URL.
+function populateRabbitTargets(){
+  const eng=currentEng(), pick=$('rabbit-target-pick');if(!eng||!pick)return;
+  const cli=$('rabbit-execution-mode').value==='installed_cli', keep=pick.value, inc=eng.include||[];
+  const exact=inc.filter(x=>!x.startsWith('*.'));
+  const opts=[];
+  if(cli&&inc.length)opts.push(option('*',`🗺 Whole contract scope · ${inc.length} asset${inc.length===1?'':'s'}`));
+  for(const a of exact.slice(0,300))opts.push(option(a,a));
+  opts.push(option('custom','✎ Type an exact target…'));
+  pick.replaceChildren(...opts);
+  // Keep only a choice the operator made; otherwise default to the whole scope (installed tools) or the first asset.
+  pick.value=pick.dataset.touched==='1'&&[...pick.options].some(o=>o.value===keep)?keep:(cli&&inc.length?'*':(exact[0]||'custom'));
+  syncRabbitTarget();
+  const q=eng.quest, info=$('rabbit-contract-info');
+  info.textContent=q?`📜 Quest ${q.handle} · ${inc.length} in scope · ${(eng.exclude||[]).length} excluded`+(q.header?` · header ${q.header[0]}`:'')+(q.rps?` · ≤${q.rps} req/s`:'')+' · the program\'s full policy and asset notes are read at start; header and rate limit are enforced on common web tools.'
+    :`Contract: ${eng.name} · ${inc.length} in scope · ${(eng.exclude||[]).length} excluded.`;
+}
+function syncRabbitTarget(){const v=$('rabbit-target-pick').value;$('rabbit-target').hidden=v!=='custom';if(v!=='custom')$('rabbit-target').value=v==='*'?'':v;}
+function rabbitTarget(){const v=$('rabbit-target-pick').value;return v==='custom'?$('rabbit-target').value.trim():v;}
+$('rabbit-target-pick').onchange=()=>{$('rabbit-target-pick').dataset.touched='1';syncRabbitTarget();$('rabbit-authorized').checked=false;};
 function filterRabbitAdapters(){
   const term=$('rabbit-adapter-search').value.trim().toLowerCase();
   for(const row of $('rabbit-adapter-list').children)row.hidden=Boolean(term)&&!row.dataset.search.includes(term);
@@ -546,12 +576,58 @@ $('codex-signout').onclick=handle(async()=>{
   await refreshCodexStatus();toast('Codex ChatGPT account disconnected from this FOXWORX profile.');
 });
 
+async function refreshClaudeStatus(){
+  const info=await api('/api/claude/status');S.claude={...S.claude,...info};
+  const acct=$('claude-account').value||info.active||'main',row=(info.accounts||{})[acct]||{};
+  if(info.active&&document.activeElement!==$('claude-account'))$('claude-account').value=info.active;
+  const shown=(info.accounts||{})[$('claude-account').value]||row,pending=!!shown.login?.pending;
+  $('claude-badge').textContent=!info.installed?'Not installed':info.connected?`${info.active==='backup'?'Backup':'Main'} connected`:'Not signed in';
+  $('claude-account-status').textContent=!info.installed?'Install the official Claude Code CLI on this machine to use this provider.':
+    shown.connected?`Signed in${shown.plan?' · '+shown.plan+' plan':''}${shown.email?' · '+shown.email:''}.${$('claude-account').value===info.active?' In use now.':''}`:
+    pending?'Sign-in started: approve it on claude.ai, then paste the code below.':shown.login?.error||'This account is not signed in.';
+  $('claude-signin').hidden=!info.installed||!!shown.connected;
+  $('claude-signin').disabled=!!info.busy||pending;
+  $('claude-signout').hidden=!shown.connected;$('claude-signout').disabled=!!info.busy;
+  $('claude-stop').hidden=!info.busy;
+  if(!pending){$('claude-device').hidden=true;$('claude-code').value='';}
+  if(selectedClaude()){const selection=S.aiSettings.selected,status=await api('/api/ai/settings');if(selectedClaude()&&S.aiSettings.selected===selection)applyAIReadiness(status);}
+  syncRabbitSubmit();return info;
+}
+$('claude-refresh').onclick=handle(refreshClaudeStatus);
+$('claude-account').onchange=handle(async()=>{
+  await api('/api/claude/account','POST',{account:$('claude-account').value});
+  toast(`FOXWORX now uses the ${$('claude-account').value} Claude account.`);await refreshClaudeStatus();
+});
+$('claude-signin').onclick=handle(async()=>{
+  const account=$('claude-account').value;$('claude-signin').disabled=true;
+  try{
+    const r=await api('/api/claude/login','POST',{account});
+    $('claude-verify-url').href=r.verification_url;$('claude-device').hidden=false;$('claude-code').value='';
+    $('claude-account-status').textContent='Sign-in started: approve it on claude.ai, then paste the code below.';
+  }finally{await refreshClaudeStatus();$('claude-device').hidden=!$('claude-verify-url').getAttribute('href');}
+});
+$('claude-code-send').onclick=handle(async()=>{
+  const code=$('claude-code').value.trim();if(!code)throw new Error('Paste the code claude.ai showed you.');
+  $('claude-code-send').disabled=true;
+  try{
+    await api('/api/claude/login/code','POST',{account:$('claude-account').value,code});
+    $('claude-verify-url').removeAttribute('href');
+  }finally{$('claude-code-send').disabled=false;await refreshClaudeStatus();}
+  toast(S.claude.accounts?.[$('claude-account').value]?.connected?'Claude account signed in.':'Sign-in did not finish. Start again.');
+});
+$('claude-stop').onclick=handle(async()=>{await api('/api/claude/interrupt','POST',{});toast('Claude request stopped.');await refreshClaudeStatus();});
+$('claude-signout').onclick=handle(async()=>{
+  const account=$('claude-account').value;
+  if(!confirm(account==='main'?'Sign out of your MAIN Claude account on this machine? This also signs out your own Claude Code and the DreadFox trading app.':'Sign out of the backup Claude account? The DreadFox trading app uses it too.'))return;
+  await api('/api/claude/logout','POST',{account});await refreshClaudeStatus();toast(`Signed out of the ${account} Claude account.`);
+});
+
 $('ai-mode').addEventListener('change',updateRabbitMode);
 function stopRabbitPolling(){if(S.rabbitTimer){clearInterval(S.rabbitTimer);S.rabbitTimer=null;}}
 function syncRabbitSubmit(){
   const running=rabbitMode()&&S.rabbitRun&&['queued','running','stopping'].includes(S.rabbitRun.status);
   $('send-chat').textContent=running?'Send instruction':rabbitMode()?'Authorize & run':'Send';
-  $('send-chat').disabled=S.chatBusy||(running?S.rabbitRun.status==='stopping':(!S.session?.ai_configured||(selectedCodex()&&S.codex.busy)||(rabbitMode()&&S.rabbitPolicy?.status!=='active')));
+  $('send-chat').disabled=S.chatBusy||(running?S.rabbitRun.status==='stopping':(!S.session?.ai_configured||(selectedCodex()&&S.codex.busy)||(selectedClaude()&&S.claude.busy)||(rabbitMode()&&S.rabbitPolicy?.status!=='active')));
   $('rabbit-config').hidden=!rabbitMode()||Boolean(running);
   $('chat-input').maxLength=running?4000:12000;
   $('chat-input').placeholder=running?'Steer this task before its next action. Targets and budget stay fixed…':rabbitMode()?'Describe a specific objective for the authorized target…':'Describe your objective or ask about a tool…';
@@ -562,39 +638,124 @@ function renderRabbit(run){
   document.querySelector('.copilot').classList.toggle('rabbit-active',['queued','running','stopping'].includes(run.status));
   $('rabbit-run-title').textContent='↪ '+(run.objective||'Rabbit Hole').slice(0,100);
   $('rabbit-run-status').textContent=prettyStatus(run.status);
-  $('rabbit-run-budget').textContent=`Target: ${run.target} · ${run.execution_mode==='installed_cli'?'Installed CLI tools':'Selected workflows'} · ${run.decisions_used??run.steps.length}/${run.max_steps} decisions · up to ${run.max_minutes} minutes · ${run.provider}/${run.model}`;
+  $('rabbit-run-budget').textContent=`Target: ${run.target==='*'?'whole contract scope':run.target} · ${run.execution_mode==='installed_cli'?'Any installed tool':'Selected workflows'} · ${run.decisions_used??run.steps.length}/${run.max_steps} decisions · up to ${run.max_minutes} minutes · ${run.provider}/${run.model}`;
   $('rabbit-run-summary').textContent=run.summary||'The model is evaluating the next authorized step…';
   $('rabbit-run-next').textContent=run.next_steps||'';
   $('rabbit-stop').hidden=!['queued','running','stopping'].includes(run.status);
+  $('rabbit-continue').hidden=['queued','running','stopping'].includes(run.status);
+  syncRabbitContinue();
   syncRabbitSubmit();
   const container=$('rabbit-steps-list');container.replaceChildren();
+  const leads=Object.fromEntries((run.findings||[]).map(f=>[f.id,f]));
+  const lead=id=>leads[id]?`${id} ${leads[id].label}`.slice(0,90):id;
   for(const step of run.steps){
-    const el=text('div',`#${step.number} · ${step.tool||step.profile} · ${prettyStatus(step.status)}${step.reason?' · '+step.reason:''}${step.detail?' · '+step.detail:''}`,'rabbit-step');
+    const bad=['failed','blocked','timed_out','stopped','interrupted'].includes(step.status);
+    const el=text('div','',`rabbit-step${step.status==='succeeded'?' ok':bad?' bad':''}`);
+    el.append(text('div',`#${step.number} · ${step.tool||step.profile} · ${prettyStatus(step.status)}${step.branch&&step.branch!=='main'?' · 🌿 '+step.branch:''}${step.background&&step.status==='running'?' · running in parallel':''}`,'rabbit-step-head'));
+    if(step.follows?.length)el.append(text('div','↳ chasing '+step.follows.map(lead).join(' + '),'rabbit-step-chain'));
+    if(step.result)el.append(text('div','→ '+step.result,'rabbit-step-result'));
+    if(step.reason||step.detail)el.append(text('div',[step.reason,step.detail].filter(Boolean).join(' · '),'hint'));
     if(step.job_id&&!step.job_deleted){const a=text('a','Inspect job →');a.href='#';a.onclick=async e=>{e.preventDefault();try{await refreshJobs();await selectJob(step.job_id);}catch(err){toast(err.message);}};el.append(a);}
     else if(step.job_deleted)el.append(text('span','Job and captured logs deleted','hint'));
     container.append(el);
   }
+  renderRabbitLeads(run);
   const instructions=$('rabbit-instructions');instructions.replaceChildren();
   for(const message of run.messages||[]){
     instructions.append(text('p',`${message.applied_revision==null?'Received · pending next decision':'Applied'}: ${message.message}`));
   }
 }
+function syncRabbitContinue(){
+  const prev=S.rabbitContinue&&S.rabbitRun?.id===S.rabbitContinue?S.rabbitRun:null;
+  $('rabbit-continue-note').hidden=!prev;
+  if(prev)$('rabbit-continue-note').textContent=`↻ The next run continues "${prev.objective.slice(0,80)}": it starts with its ${(prev.findings||[]).length} leads and its conclusion. Adjust the objective, authorize and run.`;
+  $('rabbit-continue').textContent=prev?'✕ Start fresh instead':'↻ Continue this hunt';
+}
+$('rabbit-continue').onclick=()=>{
+  if(S.rabbitContinue){S.rabbitContinue=null;}
+  else{S.rabbitContinue=S.rabbitRun.id;
+    if(!$('chat-input').value.trim())$('chat-input').value=(S.rabbitRun.next_steps?'Continue: '+S.rabbitRun.next_steps:S.rabbitRun.objective).slice(0,4000);
+    $('chat-input').focus();}
+  syncRabbitContinue();
+};
+function renderRabbitLeads(run){
+  // The evidence board: how many leads, which hosts several branches agree on, and what nothing has chased yet.
+  const box=$('rabbit-leads');box.replaceChildren();
+  const found=run.findings||[];if(!found.length){box.hidden=true;return;}
+  box.hidden=false;
+  const open=found.filter(f=>!(f.led_to||[]).length);
+  box.append(text('strong',`🧭 ${found.length} lead${found.length===1?'':'s'} found · ${found.length-open.length} followed · ${open.length} open`));
+  const hosts={};for(const f of found)if(f.host)(hosts[f.host]=hosts[f.host]||[]).push(f);
+  const joined=Object.entries(hosts).map(([h,fs])=>({h,fs,steps:[...new Set(fs.flatMap(f=>f.seen_by||[]))].sort((a,b)=>a-b),branches:[...new Set(fs.map(f=>f.branch))]}))
+    .filter(g=>g.steps.length>1).sort((a,b)=>b.branches.length-a.branches.length||b.steps.length-a.steps.length).slice(0,5);
+  for(const g of joined)box.append(text('div',`🔗 ${g.h}: ${g.fs.map(f=>f.id).join(', ')} from steps #${g.steps.join(', #')}${g.branches.length>1?' across branches '+g.branches.join(' + '):''}`,'rabbit-lead-joined'));
+  for(const f of open.slice(-6).reverse())box.append(text('div',`◇ ${f.id} ${f.label} · from #${f.step} ${f.tool||''}`,'rabbit-lead-open'));
+}
 async function refreshRabbit(){
   if(!S.eng)return;
   const eid=S.eng,runs=await api('/api/rabbit-runs?engagement_id='+encodeURIComponent(eid));
   if(eid!==S.eng)return;
-  const selected=runs.find(r=>['running','queued','stopping'].includes(r.status))||runs[0];
+  const active=r=>['running','queued','stopping'].includes(r.status);
+  const selected=runs.find(r=>r.id===S.rabbitPick)||runs.find(active)||runs[0];
+  renderRabbitHistory(runs,selected);
+  const key=eid+':'+runs.map(r=>r.id+r.status).join(',');
+  if(key!==S.campaignKey){S.campaignKey=key;refreshCampaign().catch(()=>{});}
   renderRabbit(selected||null);
   stopRabbitPolling();
   if(selected&&['running','queued','stopping'].includes(selected.status)){
     S.rabbitTimer=setInterval(async()=>{
       if(!S.rabbitRun||S.eng!==eid){stopRabbitPolling();return;}
       try{const latest=await api('/api/rabbit-runs/'+S.rabbitRun.id);if(S.eng!==eid)return;renderRabbit(latest);
-        if(!['running','queued','stopping'].includes(latest.status)){stopRabbitPolling();await refreshJobs();}
+        if(!['running','queued','stopping'].includes(latest.status)){stopRabbitPolling();await refreshJobs();await refreshRabbit();}
       }catch(err){stopRabbitPolling();toast('Rabbit Hole progress unavailable: '+err.message);}
     },2500);
   }
 }
+async function refreshCampaign(){
+  // The campaign line on the Fox tab: which stage this contract is in and what to do next. Fetched when hunts change, not every poll.
+  const eid=S.eng,box=$('fox-campaign');if(!eid){box.hidden=true;return;}
+  try{const c=await api('/api/engagements/'+encodeURIComponent(eid)+'/campaign');if(eid!==S.eng)return;
+    renderCampaign($('fox-campaign-body'),c,{onStart:startCampaignOption,compact:true});box.hidden=false;}
+  catch{box.hidden=true;}
+}
+async function startCampaignOption(o){
+  // Sets up the move; it never runs it. A hunt still needs the operator's budget check, authorization tick and Run.
+  switchTab('fox');
+  if(o.kind==='plan'){
+    if($('ai-mode').value==='rabbit'){$('ai-mode').value='copilot';updateRabbitMode();}
+    $('chat-input').value=o.prompt;$('chat-form').requestSubmit();return;
+  }
+  $('ai-mode').value='rabbit';updateRabbitMode();foldCampaign(true);   // make room for the authorization form
+  const mode=$('rabbit-execution-mode'),cli=[...mode.options].find(x=>x.value==='installed_cli'&&!x.disabled);
+  if(cli&&mode.value!=='installed_cli'){mode.value='installed_cli';mode.dispatchEvent(new Event('change'));}
+  if(o.continue_from)S.rabbitPick=o.continue_from;
+  await refreshRabbit();
+  S.rabbitContinue=o.continue_from&&S.rabbitRun?.id===o.continue_from?o.continue_from:null;
+  syncRabbitContinue();
+  $('chat-input').value=o.objective;
+  const pick=$('rabbit-target-pick'),has=v=>[...pick.options].some(x=>x.value===v);
+  if(has(o.target))pick.value=o.target;
+  else if(o.target!=='*'){pick.value='custom';$('rabbit-target').value=o.target;}
+  pick.dataset.touched='1';syncRabbitTarget();if(pick.value==='custom')$('rabbit-target').value=o.target;
+  $('rabbit-authorized').checked=false;syncRabbitSubmit();
+  $('rabbit-authorized').scrollIntoView({block:'nearest'});
+  toast(`"${o.title}" is set up. Check the target and budget, tick the authorization box, then press Authorize & run.`);
+}
+$('fox-campaign-open').onclick=()=>switchTab('debrief');
+function foldCampaign(folded){const box=$('fox-campaign'),b=$('fox-campaign-fold');box.classList.toggle('folded',folded);b.setAttribute('aria-expanded',String(!folded));b.textContent=folded?'▸ Show next moves':'▾ Hide moves';}
+$('fox-campaign-fold').onclick=()=>foldCampaign(!$('fox-campaign').classList.contains('folded'));
+function renderRabbitHistory(runs,selected){
+  // Every hunt on this contract, newest first: date, status, leads and decisions.
+  const pick=$('rabbit-history');pick.replaceChildren();
+  for(const r of runs){
+    const when=new Date(r.created).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    const leads=(r.findings||[]).length;
+    const o=text('option',`${['running','queued','stopping'].includes(r.status)?'● ':''}${when} · ${prettyStatus(r.status)} · ${leads} lead${leads===1?'':'s'} · ${r.decisions_used??r.steps.length} decisions · ${r.objective.slice(0,70)}`);
+    o.value=r.id;o.selected=r.id===selected?.id;pick.append(o);
+  }
+  pick.closest('label').hidden=$('rabbit-history-hint').hidden=!runs.length;
+}
+$('rabbit-history').onchange=()=>{S.rabbitPick=$('rabbit-history').value;S.rabbitContinue=null;refreshRabbit().catch(e=>toast(e.message));};
 $('rabbit-stop').onclick=handle(async()=>{
   if(!S.rabbitRun)return;
   $('rabbit-stop').disabled=true;
@@ -619,16 +780,19 @@ $('chat-form').onsubmit=async e=>{e.preventDefault();if(S.chatBusy)return;const 
       const profiles=execution_mode==='installed_cli'?[]:[...document.querySelectorAll('input[name="rabbit-profile"]:checked')].map(x=>x.value);
       if(S.rabbitPolicy?.status!=='active')throw new Error('A trusted administrator policy is required before Rabbit Hole can run.');
       if(execution_mode==='workflows'&&!profiles.length)throw new Error('Select at least one installed, administrator-enabled workflow.');
-      const payload={engagement_id:eid,objective:value,target:$('rabbit-target').value.trim(),profiles,execution_mode,
-        max_steps:Number($('rabbit-steps').value),max_minutes:Number($('rabbit-minutes').value),authorized:$('rabbit-authorized').checked};
+      const target=rabbitTarget();if(!target)throw new Error('Choose a target from the contract, or type an exact in-scope one.');
+      const payload={engagement_id:eid,objective:value,target,profiles,execution_mode,
+        max_steps:Number($('rabbit-steps').value),max_minutes:Number($('rabbit-minutes').value),authorized:$('rabbit-authorized').checked,
+        ...(S.rabbitContinue?{continue_from:S.rabbitContinue}:{})};
       if(!payload.authorized)throw new Error('Approve the one-time engagement authorization before starting.');
       const started=await api('/api/rabbit-runs','POST',payload);
-      $('rabbit-authorized').checked=false;
+      $('rabbit-authorized').checked=false;S.rabbitContinue=null;S.rabbitPick=started.id;
       if(eid===S.eng){$('chat-input').value='';renderRabbit(started);await refreshRabbit();toast('Rabbit Hole authorized. It will stop at the chosen limit or when finished.');}
       else toast('Rabbit Hole started in the previous engagement.');
     }else{
       const result=await api('/api/chat','POST',{engagement_id:eid,message:value,mode:$('ai-mode').value,job_id:$('ai-job').value||null,share_output:$('share-output').checked});
-      if(eid===S.eng){addMessage('user',value);addMessage('assistant',result.answer,result.proposals);$('chat-input').value='';await refreshJobs();}
+      if(eid===S.eng){addMessage('user',value);addMessage('assistant',result.answer,result.proposals,result.actions||[]);$('chat-input').value='';await refreshJobs();
+        for(const a of result.actions||[])if(a.kind==='draft_report')window.FoxQuests?.openReport(a).catch(e=>toast(e.message));}
       else toast('AI response saved in the previous engagement.');
     }
   }catch(err){toast(err.message+' Your draft is preserved.');}
@@ -699,10 +863,16 @@ $('hardware-filter').oninput=renderHardwareBus;
 function renderNode(data){const h=data.hardware||{},g=h.gpus||[];$('resource-summary').textContent=`${bytes(data.free_disk_bytes)} free · ${data.active_jobs}/${data.max_jobs} jobs`;$('node-cards').replaceChildren();for(const [value,label] of [[data.architecture,'Architecture'],[`${h.gpu_count??0} NVIDIA`, 'GPU devices'],[bytes(data.free_disk_bytes),'Disk available'],[data.installed_executables,'Discovered executables'],[`${data.active_jobs} / ${data.max_jobs}`,'Managed jobs']]){const card=text('div','','node-card');card.append(text('strong',value),text('small',label));$('node-cards').append(card);}const dl=text('dl','','metadata');metadata(dl,[['Host',data.host],['Host profile',h.profile||'Unknown'],['Distribution',h.distro||'Unknown'],['Logical CPUs',h.cpu_count||'—'],['NVIDIA status',h.gpu_status||'Not checked'],['Local Ollama executable',h.ollama_installed?'Found':'Not found'],['GPU detail',g.length?g.map(x=>`${x.index}: ${x.name} (${x.memory_mib} MiB VRAM, ${x.free_mib} MiB free)`).join(' • '):'No NVIDIA devices reported'],['Auth mode',data.mode],['Linux UID',data.uid],['Python',data.python],['AI provider',data.ai_provider||'Not selected'],['AI model',data.ai_model||'Not configured'],['Curated tools',`${data.curated_installed} installed / ${data.curated_total} described`],['State',data.state_directory],['Configuration',data.config_file],['Job timeout',data.limits.job_timeout_seconds+' seconds'],['Per-job output',bytes(data.limits.job_log_bytes)]]);$('node-details').replaceChildren(dl,...([...data.warnings,...(h.warnings||[])]).map(w=>text('p',w,'notice')));}
 async function refreshNode(){renderNode(await api('/api/diagnostics'));}
 $('refresh-node').onclick=handle(refreshNode);$('load-audit').onclick=handle(async()=>{$('audit-output').textContent=(await api('/api/audit')).map(x=>`${x.ts}  ${x.action}  ${x.details}`).join('\n') || 'No recorded events.';});
-setInterval(async()=>{if(!S.session||document.hidden||S.polling)return;S.polling=true;try{await refreshJobs();if(S.view==='graph')await S.graph?.refresh(S.eng);if(S.view==='node')await refreshNode();if(selectedCodex()||($('ai-settings-dialog').open&&$('ai-provider').value==='codex'))await refreshCodexStatus();}catch(e){if(e.status===401)$('terminal-state').textContent='Authentication expired. Reload and sign in again.';}finally{S.polling=false;}},3000);
+setInterval(async()=>{if(!S.session||document.hidden||S.polling)return;S.polling=true;try{await refreshJobs();if(S.view==='graph')await S.graph?.refresh(S.eng);if(S.view==='node')await refreshNode();if(selectedCodex()||($('ai-settings-dialog').open&&$('ai-provider').value==='codex'))await refreshCodexStatus();if($('ai-settings-dialog').open&&$('ai-provider').value==='claude'&&Object.values(S.claude.accounts||{}).some(a=>a.login?.pending))await refreshClaudeStatus();}catch(e){if(e.status===401)$('terminal-state').textContent='Authentication expired. Reload and sign in again.';}finally{S.polling=false;}},3000);
 window.addEventListener('online',()=>toast('Network restored. Reconnect a terminal if needed.'));
 window.addEventListener('offline',()=>toast('Browser is offline. Node processes may still be running; input is not queued for replay.'));
 S.graph=createInvestigationGraph({api,onJob:async id=>{switchTab('jobs');await refreshJobs();await selectJob(id);},toast});
+S.debrief=createDebrief({api,toast,onOption:o=>startCampaignOption(o),
+  onJob:async id=>{switchTab('jobs');await refreshJobs();await selectJob(id);},
+  onHunt:async id=>{S.rabbitPick=id;switchTab('fox');$('ai-mode').value='rabbit';updateRabbitMode();await refreshRabbit();},
+  askFox:()=>{switchTab('fox');if($('ai-mode').value==='rabbit'){$('ai-mode').value='copilot';updateRabbitMode();}
+    $('chat-input').value='Debrief me on this contract: what have all the tools and hunts found overall? Group it by host, explain what the evidence suggests when you put it together, name the most promising leads to test next and why, and cite the job ids.';
+    $('chat-form').requestSubmit();}});
 const petUI=window.DreadFoxUI({api,$,text,toast,openPet:()=>switchTab('pet')});
 S.densUI=window.DreadFoxDens?window.DreadFoxDens({api,$,toast,useInCopilot:message=>{$('chat-input').value=message;$('chat-input').focus();toast('Placed in your Copilot box. Review it before sending; nothing runs without your approval.');}}):null;
 setInterval(()=>{if(S.session&&S.view==='dens'&&!document.hidden)S.densUI?.refresh().catch(()=>{});},3000);
@@ -713,27 +883,29 @@ boot();
 S.aiSettings=null;
 function currentProvider(){return S.aiSettings?.providers.find(p=>p.id===$('ai-provider').value);}
 function showProviderControls(){
-  const p=currentProvider(),native=p?.id==='codex';
-  $('codex-config').hidden=!native;
+  const p=currentProvider(),native=p?.id==='codex'||p?.id==='claude';
+  $('codex-config').hidden=p?.id!=='codex';
+  $('claude-config').hidden=p?.id!=='claude';
   const endpoints=p?.endpoints||[];
   $('ai-endpoint').replaceChildren(...endpoints.map(e=>option(e.id,e.label)));
   if(endpoints.length){const old=S.aiSettings.selected;$('ai-endpoint').value=old.provider===p.id&&endpoints.some(e=>e.id===old.endpoint_id)?old.endpoint_id:endpoints[0].id;}
   const local=Boolean(p&&!p.cloud);
   $('ai-endpoint').hidden=!local;
   $('ai-endpoint').previousElementSibling.hidden=!local;
-  $('ai-discover').disabled=!p||(!native&&(p.cloud||!endpoints.length));
+  $('ai-discover').disabled=!p||(!native&&!p.discover&&(p.cloud||!endpoints.length));
   $('ai-key-section').hidden=!p||native||p.id==='ollama';
   $('ai-key-status').textContent=p?.has_key?'Credential configured':'No saved credential';
   $('ai-model-options').replaceChildren(...(p?.examples||[]).map(m=>option(m,m)));
-  $('ai-provider-note').textContent=!p?'Select a provider to see its requirements.':native?'Sign in with ChatGPT. Use default for Codex’s default model, discover models, or enter an exact model ID. Works with all three assistance modes.':(p.cloud?'Cloud provider · API key required.':'Local/self-hosted · approved endpoint required.')+' Tool calling: '+p.tool_support;
-  if(native)refreshCodexStatus().catch(e=>{$('codex-status').textContent=e.message;});
+  $('ai-provider-note').textContent=!p?'Select a provider to see its requirements.':p.id==='claude'?'Signed in through Claude Code with your Claude subscription. default lets Claude Code choose; fable, opus, sonnet and haiku always mean the newest of that family.':native?'Sign in with ChatGPT. Use default for Codex’s default model, discover models, or enter an exact model ID. Works with all three assistance modes.':(p.cloud?'Cloud provider · API key required.':'Local/self-hosted · approved endpoint required.')+' Tool calling: '+p.tool_support;
+  if(p?.id==='codex')refreshCodexStatus().catch(e=>{$('codex-status').textContent=e.message;});
+  if(p?.id==='claude')refreshClaudeStatus().catch(e=>{$('claude-account-status').textContent=e.message;});
 }
 function applyAIReadiness(status){
   S.aiSettings=status;
-  const operational=status.ready&&status.engine_installed,sel=status.selected,native=sel.provider==='codex';
-  $('ai-badge').textContent=operational?'Ready':native?(status.engine_installed?'Sign in':'Install Codex'):(status.ready?'Install engine':'Not configured');
+  const operational=status.ready&&status.engine_installed,sel=status.selected,native=sel.provider==='codex',claudeSel=sel.provider==='claude';
+  $('ai-badge').textContent=operational?'Ready':claudeSel?(status.engine_installed?'Sign in':'Install Claude Code'):native?(status.engine_installed?'Sign in':'Install Codex'):(status.ready?'Install engine':'Not configured');
   $('ai-setup-note').hidden=operational;
-  $('ai-setup-note').textContent=native?(status.engine_installed?'Sign in with ChatGPT using Provider & model to use the selected Codex model.':'Install the official Codex CLI and add its executable directory to FOXWORX’s tool path.'):(status.ready&&!status.engine_installed?'Install the AI engine on this node to use the selected model.':'Choose a provider and model using Provider & model. Cloud providers use API keys; Codex uses ChatGPT sign-in.');
+  $('ai-setup-note').textContent=claudeSel?(status.engine_installed?'Sign in to a Claude account in Provider & model to use your Claude subscription.':'Install the official Claude Code CLI on this machine.'):native?(status.engine_installed?'Sign in with ChatGPT using Provider & model to use the selected Codex model.':'Install the official Codex CLI and add its executable directory to FOXWORX’s tool path.'):(status.ready&&!status.engine_installed?'Install the AI engine on this node to use the selected model.':'Choose a provider and model using Provider & model. Cloud providers use API keys; Codex uses ChatGPT sign-in.');
   if(status.provider_error)$('ai-setup-note').textContent=status.provider_error;
   if(S.session)S.session.ai_configured=operational;
   $('ai-selection-label').textContent=sel.provider&&sel.model?`${status.providers.find(p=>p.id===sel.provider)?.label||sel.provider} · ${sel.model}`:'No model selected · configure AI';
@@ -755,8 +927,8 @@ async function refreshAISettings(preserveDraft=false){
 }
 $('ai-settings-open').onclick=handle(async()=>{$('ai-key').value='';await refreshAISettings();$('ai-settings-error').textContent='';$('ai-settings-result').textContent='';openDialog('ai-settings-dialog');});
 $('ai-settings-dialog').addEventListener('close',()=>{$('ai-key').value='';});
-$('ai-provider').onchange=()=>{$('ai-model').value=$('ai-provider').value==='codex'?'default':'';$('ai-key').value='';showProviderControls();};
-const aiAction=fn=>async event=>{try{$('ai-settings-error').textContent='';await fn(event);}catch(exc){$('ai-settings-error').textContent=exc.message;}};
+$('ai-provider').onchange=()=>{$('ai-model').value=['codex','claude'].includes($('ai-provider').value)?'default':'';$('ai-key').value='';showProviderControls();};
+const aiAction=fn=>async event=>{try{$('ai-settings-error').textContent='';await fn(event);}catch(exc){$('ai-settings-error').textContent=exc.message;if($('ai-settings-result').textContent.endsWith('…'))$('ai-settings-result').textContent='';}};
 $('ai-settings-form').onsubmit=aiAction(async e=>{e.preventDefault();$('ai-settings-error').textContent='';
   const p=currentProvider();if(!p)throw new Error('Choose an AI provider.');
   const data={provider:p.id,model:$('ai-model').value.trim(),endpoint_id:p.cloud?'':$('ai-endpoint').value};
@@ -776,9 +948,9 @@ $('ai-clear-key').onclick=aiAction(async()=>{
   $('ai-settings-result').textContent='Your saved credential was cleared.';
 });
 $('ai-discover').onclick=aiAction(async()=>{
-  const p=currentProvider();if(!p||(p.cloud&&p.id!=='codex'))return;
+  const p=currentProvider();if(!p||(p.cloud&&!['codex','claude'].includes(p.id)&&!p.discover))return;
   $('ai-settings-result').textContent='Discovering available model IDs…';
-  const result=await api('/api/ai/models?provider='+encodeURIComponent(p.id)+'&endpoint_id='+encodeURIComponent($('ai-endpoint').value));
+  const result=await api('/api/ai/models?provider='+encodeURIComponent(p.id)+'&endpoint_id='+encodeURIComponent(p.cloud?'':$('ai-endpoint').value));
   $('ai-model-options').replaceChildren(...result.models.map(m=>option(m,m)));
   $('ai-settings-result').textContent=`${result.models.length} models discovered. Enter or select the exact model ID.`;
 });

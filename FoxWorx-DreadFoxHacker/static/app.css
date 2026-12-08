@@ -64,6 +64,7 @@ html[data-theme=light]{color-scheme:light;--bg:#eaf0f5;--surface:#fff;--raised:#
 .rabbit-config,.rabbit-progress{border:1px solid var(--line);background:var(--raised);padding:12px;border-radius:11px;margin:11px 0;display:grid;gap:9px;min-width:0}
 .rabbit-config[hidden],.rabbit-progress[hidden]{display:none!important}
 .rabbit-title{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}
+.rabbit-history{margin:0;font-size:11px;display:grid;gap:4px}.rabbit-history select{width:100%;font-size:11px;padding:6px 7px}
 .rabbit-title strong{font-size:13px}.rabbit-badge{border-radius:20px;background:var(--accent-bg);color:var(--accent);padding:3px 9px;font-size:10px;letter-spacing:.02em}
 .rabbit-config p.hint{font-size:10px;line-height:1.65;margin:0}.rabbit-config label:not(.check){font-size:11px}.rabbit-config input[type=text],.rabbit-config input[type=number],#rabbit-target{width:100%;min-width:0}
 .rabbit-workflows{display:grid;gap:7px;border:1px solid var(--line);border-radius:9px;padding:10px 11px;min-width:0}
@@ -74,6 +75,10 @@ html[data-theme=light]{color-scheme:light;--bg:#eaf0f5;--surface:#fff;--raised:#
 .rabbit-steps-list{max-height:210px;overflow:auto;display:flex;flex-direction:column;gap:6px}
 .rabbit-step{border-left:2px solid var(--accent);padding:7px 9px;background:var(--surface);font-size:11px;line-height:1.55;overflow-wrap:anywhere}
 .rabbit-step a{color:var(--accent);display:inline-block;margin-left:7px}
+.rabbit-step.ok{border-left-color:#6dd4ad}.rabbit-step.bad{border-left-color:#f88798}
+.rabbit-step-head{font-weight:600}.rabbit-step-chain{color:#9fd8c4}.rabbit-step-result{color:var(--text,#e8eefc)}
+.rabbit-leads{margin-top:8px;padding:8px 10px;border:1px solid var(--line,#2c3b52);border-radius:8px;font-size:11px;line-height:1.55;display:flex;flex-direction:column;gap:3px;max-height:170px;overflow:auto}
+.rabbit-lead-joined{color:#ffd36e}.rabbit-lead-open{color:#a6b8d1;overflow-wrap:anywhere}
 .rabbit-conclusion{font-size:12px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap}
 .rabbit-progress #rabbit-stop{justify-self:start}
 @media(max-width:620px){.rabbit-budgets{grid-template-columns:1fr 1fr}.rabbit-config,.rabbit-progress{padding:10px}.rabbit-title{align-items:start}}
@@ -82,7 +87,8 @@ html[data-theme=light]{color-scheme:light;--bg:#eaf0f5;--surface:#fff;--raised:#
 
 /* The command composer must remain reachable; large tool sets scroll within their panel. */
 .rabbit-config{flex:0 1 auto;min-height:0;max-height:44vh;overflow-y:auto}
-.rabbit-progress{flex:0 1 auto;max-height:260px;overflow:auto}
+.rabbit-progress{flex:0 1 auto;max-height:min(560px,62vh);overflow:auto}
+.rabbit-steps-list{max-height:300px;min-height:min(150px,30vh)}.rabbit-leads{flex-shrink:0;min-height:min(90px,20vh)}
 .copilot.rabbit-mode #chat-messages{display:none!important}
 .copilot.rabbit-mode .privacy-copy{display:none!important}
 .copilot.rabbit-active #rabbit-config{display:none!important}
@@ -243,3 +249,47 @@ html[data-theme=light]{color-scheme:light;--bg:#eaf0f5;--surface:#fff;--raised:#
 .store-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .store-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .store-task summary{cursor:pointer;font-size:12px}
+
+.debrief-view{padding:16px}.debrief-view .btns{display:flex;gap:8px;align-items:flex-start}
+.debrief-totals{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:8px 0 12px}.debrief-stat{border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:var(--raised)}.debrief-stat strong{display:block;font-size:22px}.debrief-stat small{color:var(--muted);font-size:11px}
+.debrief-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px}.debrief-list{display:flex;flex-direction:column;gap:8px;max-height:460px;overflow:auto}
+.debrief-item{border-left:3px solid var(--line);padding:8px 10px;background:var(--raised);border-radius:6px;font-size:12px;overflow-wrap:anywhere}.debrief-item p{margin:4px 0}
+.debrief-item.score-6,.debrief-item.score-5{border-left-color:#f88798}.debrief-item.score-4{border-left-color:#ffc078}.debrief-item.score-3{border-left-color:#ffd36e}.debrief-item.score-2{border-left-color:#7eb6f5}
+.debrief-item-head{display:flex;gap:7px;align-items:baseline}.debrief-stars{color:#ffd36e;font-size:11px;white-space:nowrap}.debrief-host{color:var(--muted);font-size:11px}
+.debrief-evidence{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}.debrief-evidence button{font-size:10px;min-height:22px;padding:2px 7px}
+.debrief-hostcard{border-bottom:1px solid var(--line);padding:7px 2px;font-size:12px}.debrief-hostcard summary{cursor:pointer;overflow-wrap:anywhere}
+.debrief-row{display:grid;grid-template-columns:90px minmax(0,1fr);gap:8px;margin:6px 0 0 14px}.debrief-row ul{margin:0;padding-left:16px}.debrief-label{color:var(--muted)}
+#debrief-filter{max-width:260px}
+@media(max-width:900px){.debrief-grid{grid-template-columns:1fr}.debrief-totals{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.debrief-report-section{margin:10px 0}.debrief-report-section h4{margin:0 0 4px;font-size:13px;color:var(--accent)}.debrief-report-text{white-space:pre-wrap;font-size:12.5px;line-height:1.6}
+.debrief-joblink{min-height:20px;padding:0 6px;font-size:10px;font-family:ui-monospace,monospace;vertical-align:baseline}
+.debrief-item ul{margin:4px 0;padding-left:18px}.debrief-hunt{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;font-size:12px}.debrief-hunt h4{margin:0 0 3px;font-size:13px}
+.debrief-methods{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.debrief-chip{border:1px solid var(--line);border-radius:20px;padding:2px 9px;font-size:11px;background:var(--raised)}
+.debrief-stages{margin:6px 0;padding-left:22px;display:flex;flex-direction:column;gap:7px}.debrief-stage-head{font-weight:600}.debrief-stage-chain{color:#9fd8c4}.debrief-stage-found{color:var(--text)}
+/* Campaign: engagement stages, where the contract is, and next moves */
+.campaign-card{border-color:var(--accent)}
+.campaign-steps{list-style:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding:0;margin:4px 0 10px}
+.campaign-step{border:1px solid var(--line);border-radius:8px;padding:7px 9px;background:var(--raised);display:flex;flex-direction:column;gap:2px;min-width:0}
+.campaign-step-icon{font-weight:800;color:var(--muted)}.campaign-step-label{font-weight:650;font-size:12px}
+.campaign-step-detail{color:var(--muted);font-size:11px;line-height:1.35}
+.campaign-step.is-done .campaign-step-icon{color:var(--green)}.campaign-step.is-partial .campaign-step-icon{color:var(--accent)}
+.campaign-step.is-current{border-color:var(--accent);background:var(--accent-bg);box-shadow:0 0 0 1px var(--accent) inset}
+.campaign-step.is-current .campaign-step-icon{color:var(--accent)}
+.campaign-headline{font-weight:650;margin:4px 0 10px}
+.campaign-options{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.campaign-option{border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--raised);display:flex;flex-direction:column;gap:4px}
+.campaign-option.kind-plan{border-style:dashed}
+.campaign-option-title{font-weight:650}.campaign-option button{align-self:flex-start;margin-top:4px;white-space:normal}
+.fox-campaign{flex-shrink:0;margin:0 14px 10px;padding:10px 12px;border:1px solid var(--accent);border-radius:9px;background:var(--raised);max-height:min(300px,30vh);overflow:auto}
+.fox-campaign .campaign-steps{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:6px 0}
+.fox-campaign .campaign-step{padding:4px 6px;flex-direction:row;align-items:center;gap:5px}.fox-campaign .campaign-step-label{font-size:11px}
+.fox-campaign .campaign-headline{font-size:12px;margin:2px 0 6px}.campaign-next-label{font-size:12px}
+.campaign-options.compact{grid-template-columns:1fr;gap:5px;margin-top:4px}
+.campaign-options.compact .campaign-option{padding:7px 9px;gap:2px}.campaign-options.compact .campaign-option-title{font-size:12px}
+.campaign-options.compact button{font-size:11px;min-height:28px;padding:3px 9px}
+.rabbit-title .tiny-pad{font-size:11px;min-height:28px;padding:3px 10px}
+@media(max-width:900px){.campaign-steps{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.fox-campaign .btns{display:flex;gap:6px}.fox-campaign.folded .campaign-steps,.fox-campaign.folded .campaign-options,.fox-campaign.folded .campaign-next-label,.fox-campaign.folded .hint{display:none}
+.fox-campaign.folded .campaign-headline{margin:4px 0 0}
+.copilot.rabbit-mode .rabbit-config{min-height:min(320px,34vh)}

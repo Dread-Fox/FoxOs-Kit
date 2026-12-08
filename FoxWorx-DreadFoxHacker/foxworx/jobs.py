@@ -15,8 +15,8 @@ from fastapi import HTTPException
 from .config import Settings, child_environment
 from .models import ProposalSpec
 from .registry import Registry
-from .rabbit_guard import check_command, protected_paths
-from .scope import allowed, normalize_target
+from .rabbit_guard import bounty_rule_problems, check_command, protected_paths
+from .scope import allowed, grant_target_ok, normalize_target
 from .store import Store, identifier, now
 
 ACTIVE = {'queued', 'running', 'stopping'}
@@ -267,7 +267,7 @@ class JobManager:
                 or (proposal['profile']=='advanced' and proposal['target']!=grant['target'])
                 or scope_stamp(eng)!=grant['authorization_stamp']):
             raise HTTPException(409,'Engagement authorization changed')
-        if not allowed(grant['target'],eng['include'],eng.get('exclude',[])):
+        if not grant_target_ok(grant['target'],eng['include'],eng.get('exclude',[])):
             raise HTTPException(403,'Run target is outside the saved engagement scope')
         if grant.get('execution_mode','workflows')=='installed_cli':
             if not policy.get('allow_installed_cli',False):raise HTTPException(403,'Installed CLI autonomy is disabled')
@@ -275,6 +275,8 @@ class JobManager:
                 # Model-constructed argv: enforce guardrails at delegation,
                 # approval and launch. argv[0] is the resolved executable path.
                 findings=self.guard(eng,proposal['tool'],proposal['argv'][1:])
+                # A bounty program's research header and rate limit, recorded on the grant from the quest.
+                findings+=bounty_rule_problems(proposal['tool'],proposal['argv'][1:],grant.get('bounty_rules') or {})
                 if findings:
                     raise HTTPException(403,'Guardrail blocked this autonomous command: '+'; '.join(findings))
         elif proposal['profile'] not in grant['profiles']:

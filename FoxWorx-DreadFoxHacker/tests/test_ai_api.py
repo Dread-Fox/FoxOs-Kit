@@ -51,3 +51,44 @@ def test_local_provider_through_authenticated_chat(logged):
     assert response.json()['provider']=='ollama'
     assert calls[0]['model']=='ollama_chat/qwen3:8b'
     assert not logged.app.state.jobs.tasks
+
+
+import httpx as _httpx
+_REAL_ASYNC_CLIENT = _httpx.AsyncClient
+
+
+def _mock_async_client(monkeypatch, handler):
+    import httpx
+    real = _REAL_ASYNC_CLIENT
+    seen = []
+    def wrapped(request):
+        seen.append(request)
+        return handler(request)
+    monkeypatch.setattr(httpx, 'AsyncClient', lambda **kw: real(transport=httpx.MockTransport(wrapped), **kw))
+    return seen
+
+
+def test_anthropic_model_discovery_uses_saved_key_and_fixed_url(logged, monkeypatch):
+    import httpx
+    providers={p['id']:p for p in logged.get('/api/ai/settings').json()['providers']}
+    assert providers['anthropic']['discover'] and not providers['openai']['discover']
+    # No key saved yet: a clear message, and no outbound request.
+    seen=_mock_async_client(monkeypatch, lambda r: httpx.Response(500))
+    r=logged.get('/api/ai/models?provider=anthropic')
+    assert r.status_code==422 and 'API key' in r.json()['detail'] and not seen
+    assert logged.put('/api/ai/keys/anthropic',json={'api_key':'sk-ant-test-example'}).status_code==200
+    seen=_mock_async_client(monkeypatch, lambda r: httpx.Response(200,json={'data':[
+        {'type':'model','id':'claude-opus-5-5'},{'type':'model','id':'claude-haiku-5-5'},{'id':7}],'has_more':False}))
+    r=logged.get('/api/ai/models?provider=anthropic')
+    assert r.status_code==200, r.text
+    assert r.json()['models']==['claude-opus-5-5','claude-haiku-5-5']
+    req=seen[0]
+    assert str(req.url)=='https://api.anthropic.com/v1/models?limit=1000'
+    assert req.headers['x-api-key']=='sk-ant-test-example' and req.headers['anthropic-version']
+    assert 'authorization' not in req.headers
+    # A rejected key gets its own message; the key never comes back to the browser.
+    _mock_async_client(monkeypatch, lambda r: httpx.Response(401,json={'error':{}}))
+    r=logged.get('/api/ai/models?provider=anthropic')
+    assert r.status_code==502 and 'rejected' in r.json()['detail'] and 'sk-ant' not in r.text
+    # A browser-supplied endpoint is still refused for Anthropic.
+    assert logged.get('/api/ai/models?provider=anthropic&endpoint_id=ollama-local').status_code==422

@@ -31,7 +31,7 @@ async def test_ai_proposes_but_never_approves_or_executes(copilot,engagement):
 
 async def test_tutor_does_not_dispatch_unexpected_tool_calls(copilot,engagement):
     async def fake(**kwargs):
-        assert all(t['function']['name'] in ('lookup_tools','get_tool_documentation','research_official_documentation') for t in kwargs.get('tools',[]))
+        assert all(t['function']['name'] in ('lookup_tools','get_tool_documentation','research_official_documentation','find_quests') for t in kwargs.get('tools',[]))
         return {'choices':[{'message':{'content':'Explain only', 'tool_calls':[{'type':'function','id':'unexpected','function':{'name':'propose_job','arguments':proposed()['calls'][0]['arguments']}}]}}]}
     copilot.gateway=ModelGateway(completion=fake)
     result=await copilot.chat('local-operator',ChatSpec(engagement_id=engagement['id'],message='Explain only',mode='tutor'))

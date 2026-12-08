@@ -417,3 +417,15 @@ async def test_only_consecutive_invalid_decisions_end_a_run(setup, engagement, m
     ended=await settle(runner.store,runner,runner.start(OWNER,grant(engagement,max_steps=8))['id'])
     assert ended['status']=='solved'
     assert jobs.commands==['http-headers','tcp-connect']
+
+
+@pytest.mark.asyncio
+async def test_bounty_quest_restricting_automation_blocks_rabbit_hole(setup, engagement):
+    """A HackerOne program whose policy restricts automation is Copilot-only: no unattended runs."""
+    runner,jobs,_=setup
+    engagement['quest']={'handle':'example','automation':'restricted'}
+    with pytest.raises(HTTPException) as error:
+        runner.start(OWNER,grant(engagement))
+    assert error.value.status_code==403
+    assert 'restricts automation' in error.value.detail
+    assert not jobs.commands

@@ -79,6 +79,8 @@ class Settings:
     # Desktop DreadFox widget state file (aggregates only); empty disables the export.
     companion_file: str = ''
     companion_owner: str = ''
+    # Bounty Quests: the DreadFox HackerOne toolkit (h1.py) whose JSON interface feeds the Quest Board.
+    h1_cli: str = ''
     # Dens: encrypted peer-to-peer workspaces over a private Tor onion service (see docs/DENS.md).
     den_enabled: bool = True
     den_tor: bool = True
@@ -226,6 +228,7 @@ class Settings:
             discord_node_label=val('FOXWORX_DISCORD_NODE_LABEL','FOXWORX'),
             companion_file=val('FOXWORX_COMPANION_FILE'),
             companion_owner=val('FOXWORX_COMPANION_OWNER'),
+            h1_cli=val('FOXWORX_H1_CLI', str(Path.home() / 'h1' / 'h1.py')),
             den_enabled=val('FOXWORX_DEN_ENABLED','1').lower() not in ('0','false','no','off'),
             den_tor=val('FOXWORX_DEN_TOR','1').lower() not in ('0','false','no','off'),
             den_listen_port=int(val('FOXWORX_DEN_LISTEN_PORT','8766')),

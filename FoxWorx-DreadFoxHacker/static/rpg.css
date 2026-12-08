@@ -1,0 +1,204 @@
+/* FOXWORX RPG skin: the DreadFox Trader RPG look (dusk purple, gold, parchment text, monospace),
+   a left page column, a status line in the header, and the Fox (copilot) docked beside the work. */
+:root{color-scheme:dark;--bg:#0d0a12;--surface:#17121f;--raised:#2a2033;--line:#2e2540;--text:#e8d9b0;--muted:#a08f9f;
+  --accent:#d9a441;--accent-bg:#3a2a10;--green:#7ed957;--red:#e0524a;--warn:#e0904a;--blue:#6aa8e8;--owl:#b9a7d6;
+  --shadow:0 18px 60px #0008;--terminal:#0b0810;--nav:196px}
+html[data-theme=light]{color-scheme:light;--bg:#f3ead6;--surface:#fbf5e8;--raised:#efe3c8;--line:#d8c7a2;--text:#2b2116;
+  --muted:#6e5d48;--accent:#8a5a12;--accent-bg:#f5e2b8;--green:#2f7a1f;--red:#a62136;--warn:#9a5412;--blue:#2c5f9a;--owl:#5d4a86;
+  --shadow:0 18px 60px #4a3a1a25;--terminal:#0b0810}
+body{font:14px/1.5 "DejaVu Sans Mono","Fira Code",ui-monospace,monospace}
+button,input,textarea,select{font-family:inherit}
+h1,h2,h3{color:var(--accent)}
+.primary{color:var(--bg)}
+.eyebrow{color:var(--muted)}
+
+/* ---- page column (like DreadFox's menu) */
+#workbench:not([hidden]){display:block}
+.rpg-nav{position:fixed;top:0;bottom:0;left:0;width:var(--nav);display:flex;flex-direction:column;gap:2px;overflow-y:auto;
+  background:var(--surface);border-right:1px solid var(--line);padding:10px 0 12px;z-index:30}
+.rpg-brand{display:flex;align-items:center;gap:10px;padding:6px 14px 14px}
+.rpg-brand strong{display:block;color:var(--text);letter-spacing:2px;font-size:14px}
+.rpg-brand small{display:block;color:var(--muted);font-size:8px;letter-spacing:1.5px}
+.rpg-nav button[role=tab]{border:0;border-radius:0;background:none;color:var(--text);padding:9px 10px 9px 16px;font-size:13px;
+  justify-content:flex-start;text-align:left;min-height:40px;gap:10px;white-space:normal}
+.rpg-nav button[role=tab] .ic{width:22px;text-align:center;flex:0 0 auto}
+.rpg-nav button[role=tab]:hover{background:var(--raised)}
+.rpg-nav button[aria-selected=true]{color:var(--accent);background:var(--raised);box-shadow:inset 3px 0 0 var(--accent)}
+.rpg-nav .counter{margin-left:auto}
+.rpg-nav-foot{margin-top:auto;padding:12px 16px 0;font-size:9px;letter-spacing:1px;color:var(--muted)}
+.rpg-wrap{margin-left:var(--nav);height:100vh;display:flex;flex-direction:column;min-width:0}
+
+/* ---- header: who you are and how you stand */
+.app-header{min-height:0;padding:10px 20px 8px;gap:18px}
+.rpg-title{min-width:0}
+.rpg-title h1{margin:0;font-size:19px;letter-spacing:0;line-height:1.3;color:var(--accent)}
+.rpg-sub{color:var(--muted);font-size:12px}
+.engagement-bar{padding:8px 20px}
+.scope-bar{padding:6px 20px}
+.scope-label{color:var(--accent)}
+
+/* ---- danger and progress banners (DreadFox's Brink Ward / run strips) */
+.rpg-banners{display:flex;flex-direction:column;gap:6px;padding:0 20px}
+.rpg-banners:not(:empty){padding-top:8px}
+.rpg-banner{display:block;width:100%;text-align:left;white-space:normal;border-radius:10px;padding:9px 12px;font-weight:700;border:0}
+.rpg-banner.danger{background:#8a1c1c;color:#fff0e0}
+.rpg-banner.run{background:var(--accent-bg);color:var(--accent)}
+
+/* ---- the work area: one page at a time */
+.rpg-grid{display:flex;flex:1;min-height:0;height:auto;padding:10px 20px 6px;grid-template-columns:none}
+.rpg-grid>.workspace{flex:1;min-width:0;border-radius:10px}
+.workspace-view{min-height:0}
+.app-footer{padding:2px 20px 8px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;margin:0 0 12px}
+.card h2{margin:0 0 8px;font-size:15px}
+.rpg-card-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.rpg-card-head h2{margin:0}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.big{font-size:22px;font-weight:700;color:var(--text)}
+.small{font-size:11px}.gold{color:var(--accent)}.good{color:var(--green)}.bad{color:var(--red)}.warn{color:var(--warn)}.muted{color:var(--muted)}
+
+/* ---- the Fox docks beside Camp, the Shadow Console and the Battlefield, and fills its own page */
+.docked{display:grid!important;grid-template-columns:minmax(0,1fr) 380px;gap:0;padding:0}
+.docked[hidden]{display:none!important}
+.dock-main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:auto}
+.jobs-view .dock-main{padding:16px}
+.fox-dock{display:flex;min-height:0;min-width:0;border-left:1px solid var(--line)}
+.fox-dock>.copilot{flex:1;border:0;border-radius:0;max-height:none;min-height:0}
+.fox-view{padding:0;display:flex}
+.fox-view .fox-dock{flex:1;border-left:0}
+.fox-view .copilot .chat-messages{font-size:14px}
+.terminal-view.docked .dock-main{overflow:hidden}
+
+/* ---- Arsenal: the old side toolbox becomes a full page */
+.arsenal-view{padding:0}
+.arsenal-view .toolbox{display:flex!important;position:static!important;box-shadow:none!important;border:0;border-radius:0;
+  height:100%;width:auto;max-height:none;min-height:0}
+.arsenal-view .tool-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:0 13px;overflow:auto}
+
+/* ---- Camp (DreadFox's Overview) */
+.camp-view{padding:0}
+.camp-grid{display:grid;grid-template-columns:minmax(0,1fr) 420px;height:100%;min-height:0}
+.camp-left{overflow:auto;padding:14px 16px}
+.camp-stage{position:relative;display:flex;justify-content:center;align-items:flex-end;height:250px;margin:0 0 12px;border-radius:10px;
+  background:radial-gradient(ellipse at 50% 85%,#2a1a33 0%,var(--surface) 55%,var(--bg) 100%);overflow:hidden}
+.camp-stage .camp-portrait{height:240px;width:240px}
+.camp-mood{position:absolute;top:10px;right:12px;background:var(--raised);color:var(--accent);border:1px solid var(--line);
+  border-radius:999px;padding:3px 10px;font-size:12px}
+.rpg-bar-row{margin:0 0 9px}
+.rpg-bar{height:13px;border:1px solid var(--line);border-radius:3px;background:#0006;overflow:hidden}
+.rpg-bar>div{height:100%;width:0;transition:width .6s ease;
+  background-image:repeating-linear-gradient(90deg,transparent 0 13px,#0007 13px 15px)}
+.rpg-bar.hp>div{background-color:#c0392b}
+.rpg-bar.mana>div{background-color:var(--blue)}
+.rpg-bar.xp>div{background-color:var(--accent)}
+.rpg-bar-lbl{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;margin-top:3px}
+.rpg-bar.hp+.rpg-bar-lbl strong{color:#ff8a7a}.rpg-bar.mana+.rpg-bar-lbl strong{color:var(--blue)}.rpg-bar.xp+.rpg-bar-lbl strong{color:var(--accent)}
+.camp-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.camp-stats>div{background:var(--raised);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column}
+.camp-stats small{color:var(--muted);font-size:11px}
+.camp-contract{font-size:16px;font-weight:700;margin:0 0 4px;color:var(--text)}
+.camp-battles{display:flex;flex-direction:column;gap:4px}
+.camp-battle{display:grid;grid-template-columns:24px minmax(0,1fr) auto auto;gap:10px;justify-content:stretch;text-align:left;
+  background:var(--bg);border-color:var(--line);min-height:36px}
+.camp-battle-tool{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.camp-battle-ic{text-align:center}
+.camp-journal{display:flex;flex-direction:column;gap:4px}
+.camp-journal-row{display:grid;grid-template-columns:90px minmax(0,1fr) auto;gap:10px;font-size:12px;padding:4px 0;border-bottom:1px solid var(--line)}
+
+/* ---- your seal on approvals */
+#approval-dialog .primary{background:var(--accent);border-color:var(--accent)}
+
+/* ---- small screens: the page column slides in from the menu button */
+@media(max-width:980px){
+  .docked{grid-template-columns:minmax(0,1fr)!important;grid-auto-rows:minmax(420px,auto)}
+  .fox-dock{border-left:0;border-top:1px solid var(--line)}
+  .camp-grid{grid-template-columns:minmax(0,1fr)}
+  .camp-right{min-height:560px}
+  /* One column: pages grow with their content and the window scrolls, instead of the
+     page and the docked Fox splitting a fixed-height box (which clipped Camp to the fox's ears). */
+  .rpg-wrap{height:auto;min-height:100vh}
+  .rpg-grid>.workspace{max-height:none;height:auto;min-height:0}
+  .workspace-view{overflow:visible;flex:none}
+  .camp-grid{height:auto}
+  .camp-left{overflow:visible}
+  .docked .dock-main{overflow:visible}
+  .terminal-view.docked .dock-main{overflow:hidden;height:70vh;min-height:420px}
+  .fox-dock{min-height:560px}
+  .fox-view .fox-dock{min-height:calc(100vh - 180px)}
+  /* the engagement bar wraps rather than pushing "Retreat" off the right edge */
+  .engagement-bar{flex-wrap:wrap}
+}
+@media(max-width:900px){
+  :root{--nav:0px}
+  .mobile-only{display:inline-flex}
+  .rpg-nav{width:230px;transform:translateX(-100%);transition:transform .18s}
+  body.tools-open .rpg-nav{transform:none;box-shadow:0 0 0 100vmax #0008}
+  .rpg-wrap{height:auto;min-height:100vh}
+  .rpg-grid{padding:8px}
+  .workspace{min-height:640px}
+  .camp-stats{grid-template-columns:repeat(2,1fr)}
+}
+
+/* ---- Bounty Quests: the Quest Board (same data as the Bounty Radar) */
+.quests-view{display:flex;flex-direction:column;gap:10px}
+.quest-stats-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.quest-stat{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;flex-direction:column}
+.quest-stat strong{font-size:20px;color:var(--accent)}.quest-stat small{color:var(--muted);font-size:10px;letter-spacing:1px}
+.quest-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.quest-filters input[type=search]{flex:1;min-width:240px}
+.quest-filters label.check{margin:0}
+.quest-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;min-height:420px;flex:1}
+.quest-list-wrap{overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface);max-height:70vh}
+.quest-list{display:flex;flex-direction:column}
+.quest-row{display:grid;grid-template-columns:30px 70px minmax(0,1fr) 70px auto;gap:10px;align-items:center;text-align:left;
+  white-space:normal;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:8px 10px;min-height:52px}
+.quest-row:hover{background:var(--raised)}
+.quest-row.selected{background:var(--raised);box-shadow:inset 3px 0 0 var(--accent)}
+.quest-rank{text-align:right;font-size:11px}
+.quest-score{display:flex;flex-direction:column;gap:3px}.quest-score strong{color:var(--accent)}
+.quest-bar{height:5px;background:#0006;border-radius:3px;overflow:hidden}.quest-bar>span{display:block;height:100%;background:#c0392b}
+.quest-name{display:flex;flex-direction:column;min-width:0}.quest-name strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.quest-name small{font-size:11px}
+.quest-sev{font-size:11px;text-transform:uppercase}
+.quest-sev.bad,.quest-detail .bad{color:var(--red)}.blue{color:var(--blue)}
+.quest-flags{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;max-width:240px}
+.qflag{font-size:10px;border:1px solid var(--line);border-radius:999px;padding:1px 7px;color:var(--muted);white-space:nowrap}
+.qflag.good{color:var(--green);border-color:color-mix(in srgb,var(--green) 40%,transparent)}
+.qflag.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
+.quest-detail{overflow:auto;max-height:70vh;margin:0}
+.quest-detail h2{margin:2px 0 0}.quest-detail h3{font-size:13px;margin:14px 0 6px}
+.quest-rules{border-radius:8px;padding:9px 11px;margin:8px 0;display:flex;flex-direction:column;gap:3px;font-size:12px;background:var(--raised)}
+.quest-rules.restricted{background:#3a1d0c;border:1px solid var(--warn)}.quest-rules.restricted strong{color:var(--warn)}
+.quest-rules.allowed strong{color:var(--green)}
+html[data-theme=light] .quest-rules.restricted{background:#fbe5cc}
+.quest-reasons{margin:10px 0;padding-left:18px;font-size:12px}
+.quest-pre{max-height:220px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:11px;white-space:pre-wrap}
+.quest-pay{display:grid;grid-template-columns:70px 70px minmax(0,1fr);gap:8px;font-size:12px;padding:3px 0;border-bottom:1px solid var(--line)}
+.quest-feed{display:flex;flex-direction:column;max-height:260px;overflow:auto;margin-top:6px}
+.quest-feed-row{display:grid;grid-template-columns:110px 18px 180px minmax(0,1fr);gap:8px;text-align:left;white-space:normal;
+  border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;font-size:12px;min-height:30px;padding:4px 6px}
+.quest-pill{border-radius:999px;padding:1px 9px;font-size:10px;font-weight:700;color:var(--accent);border:1px solid var(--accent)}
+.quest-pill.restricted{color:var(--warn);border-color:var(--warn)}
+.quest-stats{margin:0 0 8px}
+
+/* ---- Report Forge (Loot Vault) */
+.forge{margin-bottom:16px}
+.forge-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.forge-list{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+.forge-item{display:grid;grid-template-columns:auto 60px minmax(0,1fr) auto;gap:8px;text-align:left;white-space:normal;background:var(--bg)}
+.forge-form textarea,.forge-form input:not([type=checkbox]),.forge-form select,#forge-md{width:100%}
+.forge-row{display:flex;gap:10px;align-items:flex-end}.forge-row>div{flex:1}
+.forge-evidence{border:1px solid var(--line);border-radius:8px;margin:10px 0;padding:6px 10px;max-height:180px;overflow:auto}
+.forge-evidence label.check{margin:3px 0;font-size:12px}
+@media(max-width:1100px){.quest-layout,.forge-split{grid-template-columns:minmax(0,1fr)}.quest-stats-row{grid-template-columns:repeat(2,1fr)}}
+
+/* The Fox's chat cards: a quest to accept or a report draft to open. The Fox prepares; the operator acts. */
+.fox-action{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:10px;border:1px solid var(--line);
+  border-left:3px solid var(--accent);border-radius:8px;background:var(--raised)}
+.fox-action .btns{display:flex;flex-wrap:wrap;gap:6px}
+.fox-action details summary{cursor:pointer}
+.fox-action .quest-pre{max-height:160px;overflow:auto}
+.fox-action.done{opacity:.75;border-left-color:var(--muted)}
+/* Hunt panel: the active contract's borders and bounty rules at a glance */
+.rabbit-contract{border-left:3px solid var(--accent);padding-left:8px}
+#rabbit-target-pick{width:100%}

@@ -92,7 +92,7 @@ _FILE_SUFFIXES = frozenset({
     'nse', 'lua', 'db', 'sqlite', 'sql', 'bak', 'old', 'tmp', 'key', 'pem', 'crt', 'cer', 'req', 'rules', 'dic',
     'hash', 'hashes', 'pot', 'potfile', 'hccapx', 'hc22000', 'so', 'bin', 'exe', 'dll', 'jar', 'war', 'apk',
 })
-_SENSITIVE_FRAGMENTS = ('/.ssh', '/.gnupg', '/.aws', '/.kube', '/.docker', '/.codex', '/.config/foxworx',
+_SENSITIVE_FRAGMENTS = ('/.ssh', '/.gnupg', '/.aws', '/.kube', '/.docker', '/.codex', '/.claude', '/.config/foxworx',
                         '/.local/share/foxworx', '/etc/shadow', '/etc/gshadow', '/etc/sudoers', '/proc/self/environ',
                         '/.bash_history', '/.zsh_history', '/.netrc', '/.git-credentials', 'settings.env')
 
@@ -265,6 +265,60 @@ def _destination_problems(piece: str, includes, excludes, workbench_port) -> lis
     if not allowed(host, includes, excludes):
         return [f'{host} is outside the engagement scope']
     return []
+
+
+# ---------------------------------------------------------------- bounty program rules
+# Web tools that can send a custom header, and how. A program's research header must be on every request.
+HEADER_FLAGS = {
+    'curl': '-H', 'wget': '--header', 'httpx': '-H', 'httpx-toolkit': '-H', 'nuclei': '-H', 'ffuf': '-H',
+    'katana': '-H', 'feroxbuster': '-H', 'gobuster': '-H', 'dirsearch': '-H', 'wfuzz': '-H', 'whatweb': '--header',
+    'wpscan': '--headers', 'sqlmap': '--headers', 'dalfox': '-H', 'arjun': '--headers', 'gospider': '-H',
+    'hakrawler': '-h', 'xsstrike': '--headers', 'nikto': None,
+}
+# Bulk web tools and their requests-per-second flag. The value must not exceed the program's rate limit.
+RATE_FLAGS = {
+    'nuclei': ('-rl', '-rate-limit'), 'httpx': ('-rl', '-rate-limit'), 'httpx-toolkit': ('-rl', '-rate-limit'),
+    'katana': ('-rl', '-rate-limit'), 'ffuf': ('-rate',), 'feroxbuster': ('--rate-limit',), 'dirsearch': ('--max-rate',),
+}
+
+
+def _flag_values(args: list[str], flags: tuple[str, ...]) -> list[str]:
+    out = []
+    for i, arg in enumerate(args):
+        name, eq, value = arg.partition('=')
+        if name in flags:
+            out.append(value if eq else (args[i + 1] if i + 1 < len(args) else ''))
+    return out
+
+
+def bounty_rule_problems(tool: str, args: list[str], rules: dict) -> list[str]:
+    """A quest's research header and rate limit for known web tools. Empty list: compliant or not applicable."""
+    if not rules:
+        return []
+    base = os.path.basename(tool)
+    problems = []
+    header = rules.get('header')
+    if header and base in HEADER_FLAGS:
+        name, value = str(header[0]), str(header[1])
+        flag = HEADER_FLAGS[base]
+        if flag is None:
+            problems.append(f'{base} cannot send the program\'s required research header ({name}: {value}); '
+                            'use a tool that can, such as nuclei, httpx, ffuf or curl')
+        elif not any(name.lower() in a.lower() and value in a for a in args):
+            problems.append(f'the program requires the research header on every request: add {flag} "{name}: {value}"')
+    rps = rules.get('rps')
+    if rps and base in RATE_FLAGS:
+        limit = int(float(rps))
+        flags = RATE_FLAGS[base]
+        values = _flag_values(args, flags)
+        if limit < 1:
+            problems.append(f'the program allows under 1 request per second; {base} cannot be rate-limited that low, '
+                            'use single requests instead')
+        elif not values:
+            problems.append(f'the program allows at most {rps:g} requests per second: add {flags[0]} {limit}')
+        elif any(not v.strip().isdigit() or int(v) > limit or int(v) < 1 for v in values):
+            problems.append(f'{flags[0]} must be between 1 and {limit} (the program\'s rate limit is {rps:g} requests per second)')
+    return problems
 
 
 def protected_paths(cfg) -> tuple[str, ...]:

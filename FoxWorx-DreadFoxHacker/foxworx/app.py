@@ -19,18 +19,21 @@ from .config import Settings, ROOT
 from .auth import Auth, SESSION_COOKIE
 from .accounts import Accounts
 from .store import Store
-from .models import ToolNote, Login, Engagement, ProposalSpec, Approval, SessionSpec, ChatSpec, ArgumentText, AISelection, AIKeyChange, PetName, PetCare, PetTracking, PetChatMessage, PetChatMode, PetChatFocus, PetContextToggle, RabbitSpec, RegisteredProposalSpec
+from .models import ToolNote, Login, Engagement, ProposalSpec, Approval, SessionSpec, ChatSpec, ArgumentText, AISelection, AIKeyChange, ClaudeAccount, ClaudeLoginCode, PetName, PetCare, PetTracking, PetChatMessage, PetChatMode, PetChatFocus, PetContextToggle, RabbitSpec, RegisteredProposalSpec, QuestReport, QuestReportSave, QuestDraft
 from .registry import Registry, ToolDiscovery
 from .models import RabbitMessage
 from .tool_intelligence import ToolIntelligence
 from .jobs import JobManager, PROFILES
 from .terminal import TerminalManager
-from .ai import Copilot
+from .ai import Copilot, redact
+from .quests import Quests
 from .rabbit import RabbitRunner
 from .operation_graph import InvestigationGraph
+from .debrief import Debrief
 from .codex_agent import CodexAgent
+from .claude_agent import ClaudeAgent
 from .discord_team import DiscordTeam, clean
-from .providers import ProviderManager, PROVIDERS
+from .providers import ProviderManager, PROVIDERS, ANTHROPIC_MODELS_URL
 from .model_gateway import ModelGateway
 from .evidence import safe_open, list_files, export_evidence, MAX_UPLOAD
 from .platforms import host_snapshot
@@ -101,10 +104,16 @@ def create_app(cfg: Settings | None = None, *, _allow_root_for_tests: bool = Fal
     knowledge = ToolIntelligence(cfg,registry)
     discovery = ToolDiscovery(registry,cfg.state)
     codex = CodexAgent(cfg,store,jobs)
-    providers = ProviderManager(cfg,store,codex=codex)
+    claude = ClaudeAgent(cfg,store,jobs)
+    providers = ProviderManager(cfg,store,codex=codex,claude=claude)
     ai = Copilot(cfg, store, registry, jobs, providers=providers, knowledge=knowledge,discovery=discovery,
-                 gateway=ModelGateway(codex=codex))
+                 gateway=ModelGateway(codex=codex,claude=claude))
     rabbit = RabbitRunner(cfg,store,jobs,providers,ai.gateway,knowledge=knowledge,discovery=discovery)
+    quests = Quests(cfg,store,jobs,providers,ai.gateway,redact)
+    ai.quests = quests                                # the Fox can find quests and prepare cards; only clicks act
+    rabbit.quests = quests                            # Hunt reads the program's policy and rules at run start
+    debrief = Debrief(store, rabbit, cfg.state/'jobs')
+    ai.debrief = debrief                              # the Fox can answer "what did we find overall?"
 
     def tool_installed(name: str) -> None:
         # Recognise a freshly installed tool at once: rescan and rebuild the agent's tool search.
@@ -212,6 +221,7 @@ def create_app(cfg: Settings | None = None, *, _allow_root_for_tests: bool = Fal
         await discord.shutdown()
         await rabbit.shutdown()
         await codex.shutdown()
+        await claude.shutdown()
         await jobs.shutdown()
         await terminals.shutdown()
         await asyncio.to_thread(discovery.close)
@@ -228,6 +238,7 @@ def create_app(cfg: Settings | None = None, *, _allow_root_for_tests: bool = Fal
     app.state.rabbit = rabbit
     app.state.graph = graph
     app.state.codex = codex
+    app.state.claude = claude
     app.state.discord = discord
     app.state.pet = pet
     app.state.pet_chat = pet_chat
@@ -240,6 +251,11 @@ def create_app(cfg: Settings | None = None, *, _allow_root_for_tests: bool = Fal
             try:await codex.status(owner)
             except HTTPException as exc:
                 codex.accounts.pop(owner,None)
+                error=str(exc.detail)
+        elif providers.selection(owner)['provider']=='claude':
+            try:await claude.status(owner)
+            except HTTPException as exc:
+                claude.accounts.pop(owner,None)
                 error=str(exc.detail)
         status=providers.describe(owner)
         if error:status['provider_error']=error
@@ -596,6 +612,32 @@ def create_app(cfg: Settings | None = None, *, _allow_root_for_tests: bool = Fal
 
     # Provider sign-in remains first-party managed. Legacy history endpoints
     # preserve old records without forwarding them into shared chat context.
+    @app.get('/api/claude/status')
+    async def claude_status(request: Request):
+        return await claude.status(await actor(request))
+
+    @app.post('/api/claude/account')
+    async def claude_account(spec: ClaudeAccount, request: Request):
+        owner=await actor(request,True)
+        claude.select(owner,spec.account)
+        return await claude.status(owner)
+
+    @app.post('/api/claude/login')
+    async def claude_login(spec: ClaudeAccount, request: Request):
+        return await claude.login(await actor(request,True),spec.account)
+
+    @app.post('/api/claude/login/code')
+    async def claude_login_code(spec: ClaudeLoginCode, request: Request):
+        return await claude.login_code(await actor(request,True),spec.account,spec.code)
+
+    @app.post('/api/claude/logout')
+    async def claude_logout(spec: ClaudeAccount, request: Request):
+        return await claude.logout(await actor(request,True),spec.account)
+
+    @app.post('/api/claude/interrupt')
+    async def claude_interrupt(request: Request):
+        return await claude.interrupt(await actor(request,True))
+
     @app.get('/api/codex/status')
     async def codex_status(request: Request):
         return await codex.status(await actor(request))
@@ -651,20 +693,34 @@ def create_app(cfg: Settings | None = None, *, _allow_root_for_tests: bool = Fal
         if provider=='codex':
             if endpoint_id:raise HTTPException(422,'Codex does not use a local inference endpoint.')
             return {'models':await codex.models(owner),'endpoint_id':''}
-        if provider not in PROVIDERS or PROVIDERS[provider]['cloud'] or endpoint_id not in providers.endpoints or providers.endpoints[endpoint_id]['provider'] != provider:
-            raise HTTPException(422,'Choose a permitted local inference endpoint.')
-        # Discovery is only permitted against server-approved endpoints. Never
-        # follow redirects or accept a request-supplied URL/IP/path.
+        if provider=='claude':
+            if endpoint_id:raise HTTPException(422,'Claude does not use a local inference endpoint.')
+            return {'models':await claude.models(owner),'endpoint_id':''}
         import httpx
-        base = providers.endpoints[endpoint_id]['url']
-        url = base.rstrip('/') + ('/api/tags' if provider == 'ollama' else '/models')
-        if provider != 'ollama' and not url.endswith('/v1/models'):
-            url = base.rstrip('/') + '/v1/models'
+        if provider=='anthropic':
+            # Anthropic's own Models API at a fixed URL, with the caller's saved key.
+            if endpoint_id:raise HTTPException(422,'Anthropic does not use a local inference endpoint.')
+            credential=providers.resolve_key(owner,'anthropic')
+            if not credential:
+                raise HTTPException(422,'Save your Anthropic API key first, then discover models.')
+            url=ANTHROPIC_MODELS_URL
+            headers={'x-api-key':credential,'anthropic-version':'2023-06-01'}
+        else:
+            if provider not in PROVIDERS or PROVIDERS[provider]['cloud'] or endpoint_id not in providers.endpoints or providers.endpoints[endpoint_id]['provider'] != provider:
+                raise HTTPException(422,'Choose a permitted local inference endpoint.')
+            # Discovery is only permitted against server-approved endpoints. Never
+            # follow redirects or accept a request-supplied URL/IP/path.
+            base = providers.endpoints[endpoint_id]['url']
+            url = base.rstrip('/') + ('/api/tags' if provider == 'ollama' else '/models')
+            if provider != 'ollama' and not url.endswith('/v1/models'):
+                url = base.rstrip('/') + '/v1/models'
+            credential=providers.resolve_key(owner,provider)
+            headers={'Authorization':'Bearer '+credential} if credential else {}
         try:
             async with httpx.AsyncClient(timeout=8,follow_redirects=False,trust_env=False) as client:
-                credential=providers.resolve_key(await actor(request),provider)
-                headers={'Authorization':'Bearer '+credential} if credential else {}
                 async with client.stream('GET',url,headers=headers) as reply:
+                    if provider=='anthropic' and reply.status_code in (401,403):
+                        raise HTTPException(502,'Anthropic rejected the saved API key. Re-enter it, then discover again.')
                     if reply.status_code != 200:
                         raise HTTPException(502, f'Model discovery returned HTTP {reply.status_code}; you can enter a model ID manually.')
                     body=bytearray()
@@ -894,6 +950,52 @@ def create_app(cfg: Settings | None = None, *, _allow_root_for_tests: bool = Fal
             raise HTTPException(400,'Shell pipelines/redirection need the Terminal tab, not a foreground argv job')
         return {'args':args}
 
+    # ---- Bounty Quests: HackerOne programs from the h1 toolkit (the Bounty Radar's data) ----
+    @app.get('/api/quests')
+    async def quest_board(request: Request, all: bool = False, closed: bool = False, q: str = ''):
+        return await quests.board(await actor(request), all, closed, q.strip()[:80])
+
+    @app.get('/api/quest-reports')
+    async def quest_reports(request: Request, handle: str = ''):
+        await actor(request)
+        return await quests.reports(handle)
+
+    @app.get('/api/quest-reports/read')
+    async def quest_report_read(request: Request, path: str):
+        await actor(request)
+        return await quests.read(path)
+
+    @app.put('/api/quest-reports')
+    async def quest_report_save(spec: QuestReportSave, request: Request):
+        owner = await actor(request, True)
+        result = await quests.save(spec.path, spec.markdown)
+        store.event(owner, 'quest-report-saved', spec.path[-120:])
+        return result
+
+    @app.get('/api/quests/{handle}')
+    async def quest_detail(handle: str, request: Request):
+        return await quests.detail(await actor(request), handle)
+
+    @app.post('/api/quests/{handle}/accept')
+    async def quest_accept(handle: str, request: Request):
+        return await quests.accept(await actor(request, True), handle)
+
+    @app.get('/api/quests/{handle}/weaknesses')
+    async def quest_weaknesses(handle: str, request: Request):
+        await actor(request)
+        return await quests.weaknesses(handle)
+
+    @app.post('/api/quests/{handle}/draft')
+    async def quest_draft(handle: str, spec: QuestDraft, request: Request):
+        return await quests.draft(await actor(request, True), handle, spec.model_dump())
+
+    @app.post('/api/quests/{handle}/reports')
+    async def quest_report_new(handle: str, spec: QuestReport, request: Request):
+        owner = await actor(request, True)
+        result = await quests.create(handle, spec.model_dump())
+        store.event(owner, 'quest-report-drafted', handle)
+        return result
+
     @app.get('/api/engagements')
     async def engagements(request: Request):
         return store.list('engagement',await actor(request))
@@ -946,6 +1048,21 @@ def create_app(cfg: Settings | None = None, *, _allow_root_for_tests: bool = Fal
         if p['status'] == 'pending':
             p['status']='dismissed'; store.put('proposal',owner,p)
         return {'status':p['status']}
+
+    @app.get('/api/engagements/{id}/debrief')
+    async def debrief_read(id: str, request: Request):
+        owner = await actor(request)
+        return await asyncio.to_thread(debrief.get, owner, id)
+
+    @app.get('/api/engagements/{id}/campaign')
+    async def campaign_read(id: str, request: Request):
+        owner = await actor(request)
+        return (await asyncio.to_thread(debrief.get, owner, id))['campaign']
+
+    @app.post('/api/engagements/{id}/debrief/report')
+    async def debrief_report(id: str, request: Request):
+        owner = await actor(request, True)
+        return await debrief.write_report(owner, id, providers, ai.gateway)
 
     @app.get('/api/engagements/{id}/graph')
     async def graph_read(id: str, request: Request):

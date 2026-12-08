@@ -15,14 +15,88 @@ Commands use the existing managed-job runner, engagement working directory, and 
 
 ## Start a task
 
-1. Create or select an engagement. Record permitted targets, exclusions, operator rules and applicable automation limits.
-2. Select a working provider and model in **Provider & model**, then choose **Rabbit Hole**.
-3. Enter the exact authorized target and choose the tool-selection mode. Workflow mode requires selecting installed administrator-enabled workflows. Installed CLI mode discovers alternatives automatically without selecting each tool.
-4. Choose finite decision and time budgets within the administrator policy. Write a focused objective and confirm the one-time authorization.
+1. Create or select an engagement (for a bounty, accept the quest on the Quest Board). Record permitted targets, exclusions, operator rules and applicable automation limits.
+2. Select a working provider and model in **Provider & model**, then choose **🐇 Hunt** (Rabbit Hole).
+3. The panel is filled from the contract. **Any installed tool** is preselected when the administrator policy allows it (the workflow checklist is then hidden), the budget starts at the policy ceiling, and the target defaults to **🗺 Whole contract scope**. You can pick one exact asset from the borders instead, or type one.
+4. Write a focused objective and confirm the one-time authorization.
 5. Press **Authorize & run**. Inspect reasons, job links, exit status and saved output as the agent proceeds.
 6. Use **Stop Rabbit Hole** to cancel remaining actions and terminate the active managed job.
 
 The backend supplies a ranked shortlist before each decision. `lookup_tools` can refine or paginate discovery; documentation functions can explain unfamiliar tools. Search ranking is not proof that an executable is suitable or has the necessary permissions. See [tool discovery](TOOL-DISCOVERY.md).
+
+### Whole-scope runs and bounty quests
+
+A whole-scope grant (target `*`, installed CLI mode only) lets the agent choose among the contract's in-scope assets; every
+host, IP, CIDR and URL in every command is still checked against the include and exclude rules, as for any installed-CLI run.
+Guided workflows need one exact target.
+
+On a bounty quest the agent also receives, once per run, the program's full policy text, per-asset instructions, the assets that
+are in scope but not bounty-eligible, and the in-scope asset list. The policy is program data, never an instruction that can widen
+scope. The quest's research header and rate limit are **enforced** for common web tools at delegation: curl, wget, httpx, nuclei,
+ffuf, katana, feroxbuster, gobuster, dirsearch, wfuzz, whatweb, wpscan, sqlmap, dalfox, arjun, gospider, hakrawler and xsstrike
+must carry the header; nuclei, httpx, katana, ffuf, feroxbuster and dirsearch must set their requests-per-second flag at or below
+the limit; nikto cannot send custom headers and is refused. The agent gets the exact flag to add and retries. Other tools follow the
+guidance only. Programs that restrict automation still refuse Rabbit Hole (Scheme only).
+
+### Evidence chains, branches and the Treasure Map
+
+After every successful job the Hunt parses the output into numbered **leads** (`foxworx/leads.py`): in-scope hosts and IPs,
+open ports per host (nmap, `host:port` lines from naabu-style tools), URLs (httpx-style status/title tags included), content paths
+(ffuf/feroxbuster/dirsearch/gobuster), nuclei template matches (marked unverified), and HTTP status, DNS and TLS lines. A host,
+IP or URL only becomes a lead if the contract scope allows it; excluded and out-of-scope names are counted and dropped, so tool
+output can never widen the scope. Each step stores a one-line `result` such as *found 2 new leads: F1 host a.example.com, F2 host
+admin.example.com; ignored 1 out-of-scope name* instead of only an exit status.
+
+Each decision receives an `evidence_board`: every lead with the step, tool and branch that found it, `open_leads` that nothing has
+followed yet, `connected_evidence` (hosts that two or more steps found evidence about, with their branches and tools) and the
+branches still running. `run_tool` and `choose_workflow` accept three optional fields: `follows` (lead ids the step builds on),
+`branch` (a short name for that line of inquiry; it defaults to the branch of the first followed lead) and `background`
+(start the job and keep deciding). Up to three background branches run at once per run, also bounded by the node job limit
+(`FOXWORX_MAX_JOBS`); `wait_for_results` waits for the next one to finish, and `finish_run` first waits for all of them. Every
+background job passes the same guardrail, scope, bounty-rule and policy checks as a foreground one, and is stopped if the run
+stops, times out or loses its authorization.
+
+The Hunt panel shows each step's result, the leads it chases (`↳ chasing F2 host admin.example.com`), its branch, and an
+evidence box with the lead count, hosts connected across branches and the newest open leads. The **🗺 Treasure Map** draws each
+run as chains, left to right: tool → leads it found → the tool each lead fed into, one row per branch. Dashed gold links join
+leads about the same host found by different steps. Selecting a lead shows who found it, what it fed and its connections. Leads are
+parsed from untrusted output and are never verified findings.
+
+**Older runs** recorded before leads existed are backfilled the first time they are listed: leads and step results are rebuilt
+from the saved job logs, a step is linked to the earlier lead that first surfaced a host its command names (marked
+`inferred_chain`), and branches are named after the domain each step worked on. `dig` answers are credited to the name they
+answer for, and NXDOMAIN/SERVFAIL/REFUSED answers for in-scope names become leads (possible dangling records).
+
+**📚 Hunts on this contract** (top of the Hunt panel) lists every hunt on the selected contract, newest first, with its date,
+status, lead count and decisions; choosing one shows its steps, results and leads. A running hunt is marked ●.
+
+**↻ Continue this hunt** (on a finished run) starts a new authorized run with `continue_from`: it inherits the earlier run's leads
+(same ids, linked on the map with "carried" edges) and its objective, conclusion and next steps, so it follows open leads instead
+of repeating the old work. The new run still needs its own authorization and budget.
+
+### Campaign and next moves
+
+The Debrief tab and the Fox tab show the contract's **🧭 Campaign** (`campaign()` in `foxworx/debrief.py`,
+`GET /api/engagements/{id}/campaign`): the stages recon → mapping → surface analysis → vulnerability testing → verification →
+reporting, worked out from which methods have run and how many known hosts were probed, and the current stage (strong leads
+pull it to verification). It offers up to six next moves built from the evidence. A hunt move only fills in the Hunt form
+(objective, target, continuing from the latest hunt); the operator still checks the budget, ticks authorization and runs it.
+Plan moves ask the Fox in chat. While a hunt is running no moves are offered; restricted-automation programs get plan moves only.
+
+### Contract debrief
+
+The **🧾 Debrief** tab (`foxworx/debrief.py`, `GET /api/engagements/{id}/debrief`) combines what every tool found on the contract:
+the leads of every hunt and leads parsed from the operator's own finished jobs, grouped by host, with totals, each hunt's
+conclusion, and a ranked **Worth a look** list. Each item cites the hunt step, tool, lead id and job that produced it. Rules
+flag CNAMEs to services outside the scope, names that do not resolve, template matches, interesting paths, console-style hosts,
+uncommon ports, auth walls and server errors; static assets and CDN bot challenges are ignored. Evidence from different tools is
+joined: a CNAME to an outside service plus an unresolvable name or failed requests to that host becomes one "Possible dangling
+record" item. The tab also lists every tool with its method, runs, failures, blocks and what it found, and explains each hunt's workflow as
+ordered stages (domain or branch, methods, aim, findings, and which earlier results led there). **✍ Have the Fox write the full
+debrief** (`POST /api/engagements/{id}/debrief/report`) asks the selected model, once, for a written report (overview, what was
+found, tools and what they found, how it worked, what to do next) from that record and the contract scope, citing steps and job
+ids; it is saved on the contract and can be copied as Markdown. The Fox's chat context includes a compact copy, so it can answer "what did we find overall?" with job ids. All of it
+is parsed, unverified tool output.
 
 ## Supplemental operator instructions
 

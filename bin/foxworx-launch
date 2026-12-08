@@ -18,7 +18,25 @@ fail() {
 port=$(sed -n 's/^FOXWORX_PORT="\{0,1\}\([0-9]*\)"\{0,1\}$/\1/p' "$CONFIG" 2>/dev/null | tail -1)
 port=${port:-8765}
 url="http://127.0.0.1:$port"
-up() { curl -s -o /dev/null --max-time 2 "$url/"; }
+# Optional first argument: a FoxWorx page to open (camp, fox, terminal, jobs, pet, ...). Letters only.
+page="${1:-}"
+[[ "$page" =~ ^[a-z]+$ ]] || page=""
+# "up" means FoxWorx itself answers (its page title), not just anything holding the port.
+# Read the whole page before matching: piping into `grep -q` under pipefail fails once grep exits early.
+up() { local page; page=$(curl -sL --max-time 2 "$url/" 2>/dev/null) || return 1; [[ $page == *'<title>FOXWORX'* ]]; }
+taken() { curl -s -o /dev/null --max-time 2 "$url/"; }
+
+if ! up && taken; then
+  holder=$(ss -ltnpH "sport = :$port" 2>/dev/null | grep -o 'users:(([^)]*' | head -1 | sed 's/users:((//')
+  pid=$(printf '%s' "$holder" | grep -o 'pid=[0-9]*' | cut -d= -f2)
+  cmd=$([[ -n "$pid" ]] && ps -o args= -p "$pid" 2>/dev/null)
+  where=$([[ -n "$pid" ]] && readlink "/proc/$pid/cwd" 2>/dev/null)
+  detail="Port $port is already used by another program, so FoxWorx can't start there."
+  [[ -n "$cmd" ]] && detail+="\n\nProgram: <tt>${cmd//</&lt;}</tt> (PID $pid)"
+  [[ -n "$where" ]] && detail+="\nFolder: <tt>$where</tt>"
+  detail+="\n\nStop that program or move it to another port, or change FOXWORX_PORT in\n<tt>$CONFIG</tt>."
+  fail "$detail"
+fi
 
 if ! up; then
   [[ -x "$PY" ]] || fail "FoxWorx isn't installed at $ROOT (no .venv)."
@@ -50,4 +68,9 @@ if ! up; then
   fi
 fi
 
-xdg-open "$url" >/dev/null 2>&1 &
+# Always open in Firefox (system default browser is Chrome); fall back to xdg-open if Firefox is missing.
+if command -v firefox >/dev/null 2>&1; then
+  setsid firefox --new-tab "$url/${page:+#$page}" >/dev/null 2>&1 < /dev/null &
+else
+  xdg-open "$url/${page:+#$page}" >/dev/null 2>&1 &
+fi
