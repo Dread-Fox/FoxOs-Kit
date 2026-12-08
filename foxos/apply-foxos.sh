@@ -90,7 +90,14 @@ else  # not in a desktop session: run once at next login
 fi
 
 say "boot splash (Plymouth)"
-if command -v plymouth-set-default-theme >/dev/null; then
+# No boot of our own to theme inside a container (ChromeOS Linux, distrobox, Docker); Chromebook kernels
+# (depthcharge) don't boot through GRUB or an initramfs we can rebuild.
+NOBOOT=""
+if [ -e /dev/.cros_milestone ] || [ -d /opt/google/cros-containers ]; then NOBOOT="ChromeOS's Linux container"
+elif systemd-detect-virt --container --quiet 2>/dev/null; then NOBOOT="a container"
+elif [ -f /proc/device-tree/compatible ] && tr '\0' '\n' </proc/device-tree/compatible | grep -q '^google,'; then NOBOOT="a Chromebook (depthcharge boot)"; fi
+if [ -n "$NOBOOT" ]; then say "  skipped: running in $NOBOOT, which has no boot splash to change"
+elif command -v plymouth-set-default-theme >/dev/null; then
   sudo install -d /usr/share/plymouth/themes/foxos
   sudo install -m644 "$KIT/foxos/plymouth/"* /usr/share/plymouth/themes/foxos/
   sudo plymouth-set-default-theme foxos
@@ -103,6 +110,6 @@ if command -v plymouth-set-default-theme >/dev/null; then
     sudo update-grub >/dev/null 2>&1 || true
     lspci 2>/dev/null | grep -qi nvidia && say "  NVIDIA GPU: if the splash doesn't show, add nvidia-drm.modeset=1 to GRUB_CMDLINE_LINUX_DEFAULT"
   else say "  no GRUB (Pi?) — add 'quiet splash' to /boot/firmware/cmdline.txt yourself if wanted"; fi
-  sudo update-initramfs -u >/dev/null
+  sudo update-initramfs -u >/dev/null 2>&1 || say "  couldn't rebuild the boot image (update-initramfs); the splash may not show"
 else say "  plymouth not installed — skipped"; fi
 say "FoxOS look applied. Log out/in for the login screen; reboot for the boot splash."

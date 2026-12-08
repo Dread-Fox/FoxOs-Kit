@@ -26,13 +26,21 @@ findings, file sharing and light agent-to-agent help, peer-to-peer over Tor with
 `FoxWorx-DreadFoxHacker/docs/DENS.md`.
 
 ## On a Chromebook
+Chromebooks have no graphics card for the local Zenko models, so `foxos-setup` skips LM Studio and, after the
+Claude Code login in step 7, sets FoxWorx's AI (copilot, Rabbit Hole, pet chat) to your **Claude subscription**
+(Claude Pro or Max).
+
+**Kali installed in place of ChromeOS:** install like any Kali machine (above). If Kali already has its standard
+toolset, nothing extra is installed. On Chromebooks that boot Kali without GRUB (most ARM models), the FoxOS boot
+splash is skipped; the rest of the look still applies. Check free space first (`df -h ~`): small eMMC drives fill
+up quickly.
+
+**Kali or Debian inside ChromeOS (Linux development environment):**
 1. Turn on Linux: ChromeOS **Settings → About ChromeOS → Developers → Linux development environment**. Give it
    **20 GB or more** of disk (Disk size, same page). The security toolset alone is ~12 GB; with less free space
    it is skipped and you can add it later with `foxos-tools toolkit`.
 2. Open the **Terminal** app and run the two install commands above.
-3. Chromebooks can't run the local Zenko models, so `foxos-setup` skips LM Studio and sets FoxWorx's AI
-   (copilot, Rabbit Hole, pet chat) to your **Claude subscription** (Claude Pro or Max) after the Claude Code login
-   in step 7. The sign-in opens in Chrome.
+3. In `foxos-setup`, accept the Claude login (it opens in Chrome) and the Claude subscription for FoxWorx.
 4. Open FoxWorx in Chrome at **http://localhost:8765**, or from the launcher's *Linux apps* folder (FoxWorx,
    DreadFox Companion, Bounty Radar).
 
@@ -45,7 +53,7 @@ Every push runs the real installer in clean containers for each distro below (`.
 |---|---|---|
 | **Kali** | apt | Primary platform, includes the FoxOS look. |
 | Debian 12, Ubuntu 22.04 / 24.04 (+ Mint, Pop!_OS, Parrot) | apt | Ubuntu 22.04 gets a private Python 3.12 for FoxWorx automatically. |
-| **Chromebook** (ChromeOS's Linux development environment, Debian 12) | apt | See *On a Chromebook* below. FoxWorx's AI uses your Claude subscription. |
+| **Chromebook** (Kali installed in place of ChromeOS, or ChromeOS's Linux development environment) | apt | See *On a Chromebook* below. FoxWorx's AI uses your Claude subscription. |
 | Fedora (+ RHEL, Rocky, Alma) | dnf | Older RHEL-family Python is handled the same way. |
 | Arch (+ Manjaro, EndeavourOS) | pacman | |
 | openSUSE Tumbleweed / Leap | zypper | |

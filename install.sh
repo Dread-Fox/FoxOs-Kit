@@ -82,7 +82,9 @@ say "installing base packages ($FOXOS_PM)…"
 pm_update
 BASE="python3 python3-tk python3-yaml python3-pil python3-venv git curl jq whois dig libnotify xdotool xdg-utils figlet
       imagemagick font-dejavu font-fira ca-certificates aria2 zenity libfuse2 tor unzip"
-[ $RICE = 1 ] && BASE="$BASE plymouth plymouth-themes"
+# Boot splash packages only where there is a boot to theme (not ChromeOS's Linux container or other containers).
+if [ $RICE = 1 ] && [ ! -e /dev/.cros_milestone ] && [ ! -d /opt/google/cros-containers ] \
+   && ! systemd-detect-virt --container --quiet 2>/dev/null; then BASE="$BASE plymouth plymouth-themes"; fi
 # shellcheck disable=SC2086
 pkg_ensure $BASE
 [ -n "${FOXOS_SKIPPED:-}" ] && say "  not packaged by $FOXOS_NAME (skipped):${FOXOS_SKIPPED}"
@@ -271,7 +273,8 @@ if [ $FOXWORX = 1 ]; then
 fi
 
 # ------------------------------------------------------------------ FoxOS look
-[ $RICE = 1 ] && bash "$KIT/foxos/apply-foxos.sh" "$KIT"
+# The look is cosmetic: if any part fails (unusual hardware, a container), keep installing.
+if [ $RICE = 1 ]; then bash "$KIT/foxos/apply-foxos.sh" "$KIT" || say "  the FoxOS look didn't fully apply (cosmetic only) — retry later: bash ~/foxos-kit/foxos/apply-foxos.sh"; fi
 
 # ------------------------------------------------------------------ standard security toolset (last: it's big)
 if [ "$TOOLKIT" != none ]; then

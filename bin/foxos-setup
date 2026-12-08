@@ -39,7 +39,7 @@ is_cros()     { [ -e /dev/.cros_milestone ] || [ -d /opt/google/cros-containers 
 # Why this machine can't run the local Zenko models (empty = it can): they need an x86-64 NVIDIA card with 8 GB+.
 no_local_ai() { if is_cros; then echo "this is a Chromebook, which has no graphics card for local AI"
   elif [ "$(uname -m)" != x86_64 ]; then echo "LM Studio for Linux is x86-64 only"
-  elif [ "$(vram_gb)" -lt 8 ]; then echo "it needs an NVIDIA graphics card with 8 GB or more"; fi; }
+  elif [ "$(vram_gb)" -lt 8 ]; then echo "they need an NVIDIA graphics card with 8 GB or more, and this machine doesn't have one"; fi; }
 fw_url()      { is_cros && echo "http://localhost:8765" || echo "http://127.0.0.1:8765"; }
 
 checklist() {
