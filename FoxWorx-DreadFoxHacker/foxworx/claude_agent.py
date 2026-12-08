@@ -200,7 +200,7 @@ class ClaudeAgent:
         return {'installed': True, 'binary': executable, 'active': active, 'accounts': rows,
                 'connected': rows[active]['connected'], 'plan': rows[active]['plan'],
                 'email': rows[active]['email'], 'busy': owner in self.running,
-                'auth_method': 'Claude Code subscription sign-in (same accounts as the DreadFox trading app)'}
+                'auth_method': 'Claude Code subscription sign-in (the Claude Code accounts on this machine)'}
 
     # ---- sign-in (pseudo-terminal, like the trading app) -------------------
     async def _expire_logins(self) -> None:

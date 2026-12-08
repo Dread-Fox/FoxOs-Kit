@@ -41,7 +41,11 @@ checklist() {
   if fw_status >/dev/null; then
     [ "$(fw_field "d['mode']")" = open ] && ok "FoxWorx running, no login (local only): http://127.0.0.1:8765" \
                                          || warn "FoxWorx running but asks for a login"
-    [ "$(fw_field "d['ai']['model']")" = zenko-main ] && ok "FoxWorx AI → LM Studio / zenko-main" || warn "FoxWorx AI model not set to zenko-main"
+    case "$(fw_field "d['ai']['provider']")/$(fw_field "d['ai']['model']")" in
+      */zenko-main) ok "FoxWorx AI → LM Studio / zenko-main" ;;
+      claude/*)     ok "FoxWorx AI → your Claude subscription ($(fw_field "d['ai']['model']"))" ;;
+      *)            warn "FoxWorx AI not set: LM Studio / zenko-main (step 5) or your Claude subscription (step 7)" ;;
+    esac
     [ "$(fw_field "d['pet_hatched']")" = True ] && ok "DreadFox hatched ($(fw_field "d['pet_name']"))" || warn "DreadFox not hatched yet"
     case "$(fw_field "d['dens']['tor']")" in
       online)   ok "Dens ready over Tor as '$(fw_field "d['dens']['label']")' ($(fw_field "d['dens']['count']") den(s)) — FoxWorx → Dens tab" ;;
@@ -204,6 +208,13 @@ fi
 if [ ! -f "$HOME/.claude/.credentials.json" ] && command -v claude >/dev/null \
    && ask "Log in to Claude Code now? (it opens; sign in, then type /exit)" Y; then
   claude || true
+fi
+# FoxWorx can run its AI on the Claude subscription instead of local LM Studio (no big GPU needed).
+if [ -f "$HOME/.claude/.credentials.json" ] && fw_status >/dev/null \
+   && [ "$(fw_field "d['ai']['model']")" != zenko-main ] && [ "$(fw_field "d['ai']['provider']")" != claude ] \
+   && ask "Use your Claude subscription for FoxWorx's AI (copilot, Rabbit Hole, pet chat)?" Y; then
+  "$API" select claude default "" | sed 's/^/  /'
+  say "Switch any time in FoxWorx: Provider & model. A backup Claude account can be signed in there too."
 fi
 if [ -f "$HOME/.claude/.credentials.json" ] && [ -f "$HOME/.config/systemd/user/claude-rc.service" ] \
    && ! systemctl --user is-active --quiet claude-rc.service 2>/dev/null \

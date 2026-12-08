@@ -618,7 +618,7 @@ $('claude-code-send').onclick=handle(async()=>{
 $('claude-stop').onclick=handle(async()=>{await api('/api/claude/interrupt','POST',{});toast('Claude request stopped.');await refreshClaudeStatus();});
 $('claude-signout').onclick=handle(async()=>{
   const account=$('claude-account').value;
-  if(!confirm(account==='main'?'Sign out of your MAIN Claude account on this machine? This also signs out your own Claude Code and the DreadFox trading app.':'Sign out of the backup Claude account? The DreadFox trading app uses it too.'))return;
+  if(!confirm(account==='main'?'Sign out of your MAIN Claude account on this machine? This also signs out Claude Code itself and any other app on this machine that uses it.':'Sign out of the backup Claude account? Any other app on this machine that uses it is signed out too.'))return;
   await api('/api/claude/logout','POST',{account});await refreshClaudeStatus();toast(`Signed out of the ${account} Claude account.`);
 });
 
