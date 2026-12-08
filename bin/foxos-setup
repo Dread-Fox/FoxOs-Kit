@@ -34,12 +34,19 @@ fw_start()    { fw_status >/dev/null && return 0
   for _ in $(seq 1 30); do fw_status >/dev/null && return 0; sleep 1; done; return 1; }
 vram_gb()     { command -v nvidia-smi >/dev/null || { echo 0; return; }
   nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | awk '{s+=$1} END{printf "%d", s/1024}'; }
+# Chromebook (ChromeOS's Linux development environment, "Crostini")
+is_cros()     { [ -e /dev/.cros_milestone ] || [ -d /opt/google/cros-containers ]; }
+# Why this machine can't run the local Zenko models (empty = it can): they need an x86-64 NVIDIA card with 8 GB+.
+no_local_ai() { if is_cros; then echo "this is a Chromebook, which has no graphics card for local AI"
+  elif [ "$(uname -m)" != x86_64 ]; then echo "LM Studio for Linux is x86-64 only"
+  elif [ "$(vram_gb)" -lt 8 ]; then echo "it needs an NVIDIA graphics card with 8 GB or more"; fi; }
+fw_url()      { is_cros && echo "http://localhost:8765" || echo "http://127.0.0.1:8765"; }
 
 checklist() {
   step "Status"
   [ -x "$FW/.venv/bin/python" ] && ok "FoxWorx installed ($FW)" || warn "FoxWorx not installed — re-run ~/foxos-kit/install.sh"
   if fw_status >/dev/null; then
-    [ "$(fw_field "d['mode']")" = open ] && ok "FoxWorx running, no login (local only): http://127.0.0.1:8765" \
+    [ "$(fw_field "d['mode']")" = open ] && ok "FoxWorx running, no login (local only): $(fw_url)" \
                                          || warn "FoxWorx running but asks for a login"
     case "$(fw_field "d['ai']['provider']")/$(fw_field "d['ai']['model']")" in
       */zenko-main) ok "FoxWorx AI → LM Studio / zenko-main" ;;
@@ -60,9 +67,12 @@ checklist() {
     tk=$(sed -n 's/^TOOLKIT_LABEL=//p' "$HOME/.local/share/foxos/toolkit.env" 2>/dev/null | tail -1)
     [ -n "$tk" ] && ok "security toolset: $tk" || warn "no security toolset recorded (foxos-tools toolkit)"
   fi
-  [ -n "$(lms_bin)" ] && ok "LM Studio installed" || warn "LM Studio not installed"
-  main_model && ok "Zenko main model downloaded" || warn "Zenko main model not downloaded"
-  zenko_loaded && ok "zenko-main loaded in LM Studio" || warn "zenko-main not loaded (run ~/zenko-scripts/load_zenko.sh)"
+  if [ -n "$(no_local_ai)" ] && [ -z "$(lms_bin)" ]; then ok "local Zenko models skipped: $(no_local_ai)"
+  else
+    [ -n "$(lms_bin)" ] && ok "LM Studio installed" || warn "LM Studio not installed"
+    main_model && ok "Zenko main model downloaded" || warn "Zenko main model not downloaded"
+    zenko_loaded && ok "zenko-main loaded in LM Studio" || warn "zenko-main not loaded (run ~/zenko-scripts/load_zenko.sh)"
+  fi
   [ -s "$CREDS" ] && ok "HackerOne credentials set" || warn "HackerOne credentials missing ($CREDS)"
   systemctl --user is-enabled --quiet h1-sync.timer 2>/dev/null && ok "HackerOne sync timer on" || warn "HackerOne sync timer off"
   [ -f "$HOME/.claude/.credentials.json" ] && ok "Claude Code logged in" || warn "Claude Code not logged in (run: claude)"
@@ -85,7 +95,8 @@ else
       systemctl --user restart foxworx-workbench.service 2>/dev/null
     fi
   fi
-  if fw_start; then ok "FoxWorx is running: http://127.0.0.1:8765"
+  if fw_start; then ok "FoxWorx is running: $(fw_url)"
+    is_cros && say "On a Chromebook, open it in Chrome at $(fw_url) (or use the FoxWorx icon in the launcher's Linux apps)."
   else warn "FoxWorx didn't start. Details: journalctl --user -u foxworx-workbench -n 30"; fi
 fi
 
@@ -102,6 +113,10 @@ if command -v foxos-tools >/dev/null; then
     else
       say "No security toolset yet. Recommended: kali-linux-headless, Kali's full command-line toolset"
       say "(~12 GB; on non-Kali systems it runs in an official Kali container). Bigger: default (~25 GB), large (~35 GB)."
+      if is_cros; then
+        say "Free space in Linux right now: $(df -BG --output=avail "$HOME" | tail -1 | tr -dc 0-9) GB. To make Linux's disk bigger: ChromeOS Settings"
+        say "→ About ChromeOS → Developers → Linux development environment → Disk size (20 GB+ recommended)."
+      fi
       if ask "Install the standard toolset (headless) now?" Y; then foxos-tools toolkit --set headless --yes && foxos-tools timer >/dev/null
       elif ask "Install the larger 'default' toolset instead?" N; then foxos-tools toolkit --set default --yes && foxos-tools timer >/dev/null; fi
     fi
@@ -115,7 +130,15 @@ if command -v foxos-tools >/dev/null; then
   if [ "${missing:-0}" != 0 ] && ask "Fill $missing missing core DreadFox tool(s) individually?" Y; then foxos-tools install --core --yes; fi
 else warn "foxos-tools isn't installed — re-run ~/foxos-kit/install.sh"; fi
 
-# ------------------------------------------------------------------ 3. LM Studio
+# ------------------------------------------------------------------ 3-5. local AI (LM Studio + Zenko), only where it can run
+LOCAL_AI=1
+if [ -z "$(lms_bin)" ] && [ -n "$(no_local_ai)" ]; then
+  step "3-5/7  Local AI models"
+  say "Skipping LM Studio and the Zenko models: $(no_local_ai)."
+  say "FoxWorx's AI will use your Claude subscription instead: it's set up in step 7, right after the Claude login."
+  ask "Set up LM Studio and the local models anyway?" N || LOCAL_AI=0
+fi
+if [ "$LOCAL_AI" = 1 ]; then
 step "3/7  LM Studio (runs the local abliterated models)"
 if [ -n "$(lms_bin)" ]; then ok "LM Studio already installed"
 elif ask "Download and install LM Studio (~1 GB)?" Y; then
@@ -180,6 +203,8 @@ if fw_status >/dev/null; then
     "$API" select lmstudio zenko-main lmstudio-local | sed 's/^/  /'; fi
 elif [ $? -eq 3 ]; then warn "FoxWorx asks for a login, so set the model in its web page: Provider & model → LM Studio → zenko-main"; fi
 
+fi  # LOCAL_AI
+
 # ------------------------------------------------------------------ 6. DreadFox
 step "6/7  Your DreadFox companion"
 if fw_status >/dev/null; then
@@ -205,14 +230,16 @@ if [ -s "$CREDS" ] && ! systemctl --user is-enabled --quiet h1-sync.timer 2>/dev
   h1 timer --every 30 >/dev/null && h1 recon --timer -n 10 --at 04:13 >/dev/null && ok "timers on"
   systemctl --user start --no-block h1-sync.service 2>/dev/null || true
 fi
-if [ ! -f "$HOME/.claude/.credentials.json" ] && command -v claude >/dev/null \
-   && ask "Log in to Claude Code now? (it opens; sign in, then type /exit)" Y; then
-  claude || true
+if ! command -v claude >/dev/null; then warn "Claude Code isn't installed — re-run ~/foxos-kit/install.sh (FoxWorx's AI and Remote Control need it)"
+elif [ ! -f "$HOME/.claude/.credentials.json" ]; then
+  [ "$LOCAL_AI" = 0 ] && say "FoxWorx's AI needs this Claude login on this machine (a Claude Pro or Max subscription)."
+  if ask "Log in to Claude Code now? (it opens; sign in in the browser, then type /exit)" Y; then claude || true
+  elif [ "$LOCAL_AI" = 0 ]; then warn "skipped — FoxWorx's AI stays off until you run: claude, then foxos-setup"; fi
 fi
 # FoxWorx can run its AI on the Claude subscription instead of local LM Studio (no big GPU needed).
 if [ -f "$HOME/.claude/.credentials.json" ] && fw_status >/dev/null \
    && [ "$(fw_field "d['ai']['model']")" != zenko-main ] && [ "$(fw_field "d['ai']['provider']")" != claude ] \
-   && ask "Use your Claude subscription for FoxWorx's AI (copilot, Rabbit Hole, pet chat)?" Y; then
+   && ask "Use your Claude subscription for FoxWorx's AI (copilot, Rabbit Hole, pet chat)?$([ "$LOCAL_AI" = 0 ] && echo ' (recommended here)')" Y; then
   "$API" select claude default "" | sed 's/^/  /'
   say "Switch any time in FoxWorx: Provider & model. A backup Claude account can be signed in there too."
 fi
@@ -223,4 +250,4 @@ if [ -f "$HOME/.claude/.credentials.json" ] && [ -f "$HOME/.config/systemd/user/
 fi
 
 checklist
-printf '\n%s  Desktop icons: FoxWorx · DreadFox Companion · Bounty Radar · LM Studio%s\n\n' "$D" "$N"
+printf '\n%s  Desktop icons: FoxWorx · DreadFox Companion · Bounty Radar%s%s\n\n' "$D" "$([ -n "$(lms_bin)" ] && echo ' · LM Studio')" "$N"

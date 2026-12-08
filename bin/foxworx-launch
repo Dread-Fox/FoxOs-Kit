@@ -18,6 +18,9 @@ fail() {
 port=$(sed -n 's/^FOXWORX_PORT="\{0,1\}\([0-9]*\)"\{0,1\}$/\1/p' "$CONFIG" 2>/dev/null | tail -1)
 port=${port:-8765}
 url="http://127.0.0.1:$port"
+# On a Chromebook, Chrome reaches Linux apps through ChromeOS port forwarding at localhost, not 127.0.0.1.
+open_url="$url"
+{ [ -e /dev/.cros_milestone ] || [ -d /opt/google/cros-containers ]; } && open_url="http://localhost:$port"
 # Optional first argument: a FoxWorx page to open (camp, fox, terminal, jobs, pet, ...). Letters only.
 page="${1:-}"
 [[ "$page" =~ ^[a-z]+$ ]] || page=""
@@ -70,7 +73,7 @@ fi
 
 # Always open in Firefox (system default browser is Chrome); fall back to xdg-open if Firefox is missing.
 if command -v firefox >/dev/null 2>&1; then
-  setsid firefox --new-tab "$url/${page:+#$page}" >/dev/null 2>&1 < /dev/null &
+  setsid firefox --new-tab "$open_url/${page:+#$page}" >/dev/null 2>&1 < /dev/null &
 else
-  xdg-open "$url/${page:+#$page}" >/dev/null 2>&1 &
+  xdg-open "$open_url/${page:+#$page}" >/dev/null 2>&1 &
 fi
